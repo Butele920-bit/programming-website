@@ -43,3 +43,17 @@ Each version adds at least 10 improvements over the previous one.
 9. **Week project checkboxes**, so you can track the 12 big projects.
 10. **Difficulty level labels** for each week (Foundation, Core, Advanced, Applied, Professional, Capstone).
 11. **Print-friendly lessons**: a Print button and a clean print layout with every answer shown.
+
+## Version 4: JavaScript and back-end lessons, a code runner and a Playground
+1. **10 new written lessons** for weeks 9–10: the JavaScript language, the DOM and events, async (event loop, promises, async/await), fetch, JSON and CORS, modules, localStorage, `this` and prototypes, SQL, Flask servers and templates, REST API design, databases from Python with SQL injection prevention, and authentication and authorization.
+2. **Run JavaScript examples in lessons**: every `js` code block has a ▶ Run button that shows its console output.
+3. **Playground page** for writing and running your own JavaScript (Tab indents, Ctrl+Enter runs, and your draft is saved).
+4. **Edit in Playground** button on every runnable example.
+5. **Safe sandbox**: code runs in a Web Worker, infinite loops are stopped after 4 seconds, and errors and warnings are shown in color.
+6. **Achievements**: 12 milestones (streaks, lessons read, exercises, projects, hours, review cards).
+7. **Today's goal ring**: today's hours against your daily goal.
+8. **All my topic notes** gathered in one place on the Daily log page.
+9. **Undo** after deleting a log entry.
+10. **Markdown in log entries and notes** (bold, `code`, lists, code blocks).
+11. **Copy log as Markdown**, ready to commit to GitHub as a journal.
+12. **Accessibility**: a "Skip to content" link, and keyboard and screen-reader focus moves to the new page's heading after navigation.

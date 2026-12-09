@@ -29,6 +29,8 @@ function defaultState() {
     review: {},        // spaced repetition: { "topicId#n": { box: 0-5, due: "YYYY-MM-DD" } }
     bookmarks: [],     // topic ids
     projects: {},      // { weekNumber: true } when the week project is finished
+    reviewsDone: 0,    // how many flashcards you've graded (for achievements)
+    playCode: null,    // your Playground draft
   };
 }
 
@@ -77,12 +79,20 @@ function esc(str) {
 }
 
 // A short message at the bottom of the screen (embedded viewers may block alert()).
-function notify(msg) {
+function notify(msg, action) {
   const el = $("#toast");
   el.textContent = msg;
+  if (action) {                       // optional button, e.g. { label: "Undo", run: fn }
+    const b = document.createElement("button");
+    b.textContent = action.label;
+    b.className = "toast-btn";
+    b.onclick = () => { action.run(); el.classList.remove("show"); };
+    el.append(" ", b);
+  }
+  el.classList.toggle("interactive", !!action);
   el.classList.add("show");
   clearTimeout(notify.timer);
-  notify.timer = setTimeout(() => el.classList.remove("show"), 3000);
+  notify.timer = setTimeout(() => el.classList.remove("show"), action ? 6000 : 3000);
 }
 
 // "Are you sure?" without a pop-up: the first click arms the button, and a second click confirms.
@@ -181,6 +191,18 @@ function stats() {
   return { finished, total: ALL_TOPICS.length, totalHours, dayNumber, streak, scheduledWeek };
 }
 
+// The longest run of consecutive days with a log entry (for achievements).
+function longestStreak() {
+  const days = [...new Set(state.log.map((e) => e.date))].sort();
+  let best = 0, run = 0, prev = null;
+  for (const d of days) {
+    run = prev && daysBetween(prev, d) === 1 ? run + 1 : 1;
+    best = Math.max(best, run);
+    prev = d;
+  }
+  return best;
+}
+
 // ===================================================================
 // 4. Rendering
 // ===================================================================
@@ -190,6 +212,7 @@ function renderAll() {
   renderLearn();
   renderLog();
   renderReview();
+  renderNotes();
   renderSetup();
   if (currentView === "lesson") renderLesson(currentTopic);
 }
@@ -226,12 +249,13 @@ function renderHome() {
     : `<div><div class="eyebrow">All topics finished</div><h1>Ship your capstone.</h1>
        <p class="what">You've completed or skipped every topic. Finish your own website and write a retrospective in the log.</p></div>`;
 
+  const readCount = ALL_TOPICS.filter((t) => state.topics[t.id]?.read).length;
   const pace = pct >= expected ? "on track" : `${expected}% expected by today`;
   $("#stats").innerHTML = [
     [`${pct}%`, `${s.finished} of ${s.total} topics · ${pace}`],
     [`${s.streak}`, s.streak === 1 ? "day streak" : "day streak"],
     [`${s.totalHours.toFixed(1)}h`, `studied · goal ${state.dailyGoal * TOTAL_DAYS}h`],
-    [`${ALL_TOPICS.filter((t) => state.topics[t.id]?.read).length}`, `lessons read · ${state.log.length} log entries`],
+    [`${readCount}`, `${readCount === 1 ? "lesson" : "lessons"} read · ${state.log.length} log ${state.log.length === 1 ? "entry" : "entries"}`],
   ].map(([n, l]) => `<div class="stat"><div class="num">${n}</div><div class="label">${esc(l)}</div></div>`).join("");
 
   const hoursByDate = {};
@@ -281,6 +305,43 @@ function renderHome() {
       <div class="hbar ${i + 1 === s.scheduledWeek ? "now" : ""}" style="height:${Math.max(2, (h / maxH) * AREA)}px"></div>
       <span>${i + 1}</span></div>`).join("") +
     `<div class="goal-line" style="bottom:${22 + (goal / maxH) * AREA}px"><span>goal ${goal}h / week</span></div>`;
+
+  // Achievements
+  const read = ALL_TOPICS.filter((t) => state.topics[t.id]?.read).length;
+  const exercises = ALL_TOPICS.filter((t) => state.topics[t.id]?.exercise).length;
+  const projects = Object.values(state.projects).filter(Boolean).length;
+  const weekDoneAny = SYLLABUS.some((w) => w.topics.every((t) => topicStatus(t.id) !== "todo"));
+  const best = longestStreak();
+  const badges = [
+    ["First step", "Write your first log entry", state.log.length >= 1],
+    ["Warming up", "3-day streak", best >= 3],
+    ["Habit formed", "7-day streak", best >= 7],
+    ["Unstoppable", "30-day streak", best >= 30],
+    ["Bookworm", "Read 10 lessons", read >= 10],
+    ["Scholar", "Read 40 lessons", read >= 40],
+    ["Hands-on", "Finish 10 exercises", exercises >= 10],
+    ["Builder", "Finish a week project", projects >= 1],
+    ["Week one down", "Complete any whole week", weekDoneAny],
+    ["Halfway", "Finish 50% of topics", s.finished >= s.total / 2],
+    ["Memory palace", "Grade 50 review cards", state.reviewsDone >= 50],
+    ["Century", "Study 100 hours", s.totalHours >= 100],
+  ];
+  $("#badges").innerHTML = badges.map(([name, how, got]) =>
+    `<div class="badge ${got ? "got" : ""}" title="${esc(how)}"><span class="medal" aria-hidden="true">${got ? "★" : "☆"}</span>
+      <div><b>${esc(name)}</b><div class="small muted">${esc(how)}</div></div></div>`).join("");
+
+  // Today's hours ring, added to the plan card.
+  const todayH = hoursByDate[today] || 0;
+  const frac = Math.min(1, todayH / state.dailyGoal);
+  const side = $("#hero .side");
+  if (side) side.insertAdjacentHTML("afterbegin", `<div class="ring-row">
+      <svg viewBox="0 0 44 44" width="64" height="64" aria-hidden="true">
+        <circle cx="22" cy="22" r="18" fill="none" stroke="var(--line)" stroke-width="5"/>
+        <circle cx="22" cy="22" r="18" fill="none" stroke="var(--accent)" stroke-width="5" stroke-linecap="round"
+          stroke-dasharray="${(frac * 113.1).toFixed(1)} 113.1" transform="rotate(-90 22 22)"/>
+      </svg>
+      <div><b>${todayH.toFixed(1)} of ${state.dailyGoal} hours today</b><div class="small muted">${frac >= 1 ? "Goal reached!" : "Log your hours in the daily log."}</div></div>
+    </div>`);
 
   $("#weekBars").innerHTML = SYLLABUS.map((w) => {
     const done = w.topics.filter((t) => topicStatus(t.id) !== "todo").length;
@@ -453,6 +514,17 @@ function renderLesson(id) {
     b.type = "button";
     b.textContent = "Copy";
     pre.appendChild(b);
+    // Runnable JavaScript examples (marked ```js in the lesson) get Run and Edit buttons.
+    if (pre.dataset.lang === "js") {
+      const bar = document.createElement("div");
+      bar.className = "run-bar";
+      bar.innerHTML = `<button type="button" class="btn small" data-run>▶ Run</button>
+        <button type="button" class="btn small ghost" data-edit>Edit in Playground</button>`;
+      const out = document.createElement("pre");
+      out.className = "run-out";
+      out.hidden = true;
+      pre.after(bar, out);
+    }
   });
 }
 
@@ -514,11 +586,19 @@ function renderLog() {
         <button class="btn small ghost" data-action="deleteEntry" data-id="${esc(e.id)}">Delete</button></span>
       </header>
       ${t ? `<div class="small"><a href="#${t.id}">Week ${t.week}: ${esc(t.title)}</a></div>` : ""}
-      <p><b>Learned:</b> ${esc(e.learned)}</p>
-      ${e.struggles ? `<p><b>Hard:</b> ${esc(e.struggles)}</p>` : ""}
+      <div class="entry-md"><b>Learned</b>${renderMarkdown(String(e.learned || ""))}</div>
+      ${e.struggles ? `<div class="entry-md"><b>Hard</b>${renderMarkdown(String(e.struggles))}</div>` : ""}
       ${e.link ? `<p><a href="${esc(e.link)}" target="_blank" rel="noopener">View code</a></p>` : ""}
     </div>`;
   }).join("") : `<p class="muted">${state.log.length ? "No entries match your search." : "No entries yet. Your first one starts the streak."}</p>`;
+}
+
+function renderNotes() {
+  const noted = ALL_TOPICS.filter((t) => state.topics[t.id]?.notes?.trim());
+  $("#notesList").innerHTML = noted.length ? noted.map((t) => `<div class="note-item">
+      <a href="#${t.id}"><b>W${t.week} · ${esc(t.title)}</b></a>
+      <div class="entry-md">${renderMarkdown(state.topics[t.id].notes)}</div></div>`).join("")
+    : `<p class="muted small">No notes yet. Every lesson has a notes box at the bottom.</p>`;
 }
 
 function renderSetup() {
@@ -541,7 +621,7 @@ function route() {
     if (state.lastLesson !== hash) { state.lastLesson = hash; save(); renderHome(); }
     renderLesson(hash);
   } else {
-    currentView = ["home", "learn", "review", "log", "setup"].includes(hash) ? hash : "home";
+    currentView = ["home", "learn", "review", "play", "log", "setup"].includes(hash) ? hash : "home";
   }
   $$(".view").forEach((v) => v.classList.toggle("active", v.id === "view-" + currentView));
   $$("[data-nav]").forEach((a) => {
@@ -550,7 +630,12 @@ function route() {
     on ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current");
   });
   window.scrollTo(0, 0);
+  // Move keyboard and screen-reader focus to the new page's heading.
+  if (routed) $(`#view-${currentView} h1`)?.setAttribute("tabindex", "-1");
+  if (routed) $(`#view-${currentView} h1`)?.focus({ preventScroll: true });
+  routed = true;
 }
+let routed = false;
 window.addEventListener("hashchange", route);
 
 // ===================================================================
@@ -568,6 +653,24 @@ document.addEventListener("click", async (ev) => {
     try { await navigator.clipboard.writeText(code); copyBtn.textContent = "Copied"; }
     catch { copyBtn.textContent = "Select and copy"; }
     setTimeout(() => (copyBtn.textContent = "Copy"), 1500);
+    return;
+  }
+
+  if (ev.target.closest("[data-skip]")) { $("#main").focus(); return; }
+
+  const runBtn = ev.target.closest("[data-run]");
+  if (runBtn) {
+    const bar = runBtn.closest(".run-bar");
+    const out = bar.nextElementSibling;
+    out.hidden = false;
+    runJS(bar.previousElementSibling.querySelector("code").textContent, out);
+    return;
+  }
+  const editBtn = ev.target.closest("[data-edit]");
+  if (editBtn) {
+    state.playCode = editBtn.closest(".run-bar").previousElementSibling.querySelector("code").textContent;
+    save();
+    location.hash = "play";
     return;
   }
 
@@ -615,11 +718,14 @@ document.addEventListener("click", async (ev) => {
     const box = btn.dataset.ok === "1" ? Math.min(INTERVALS.length - 1, old + 1) : 0;
     state.review[key] = { box, due: addDays(todayISO(), btn.dataset.ok === "1" ? INTERVALS[old] : 1) };
     revealed = false;
+    state.reviewsDone = (state.reviewsDone || 0) + 1;
     save(); renderReview(); renderHome();
   }
-  if (action === "deleteEntry" && confirmClick(btn, "Click again to delete")) {
-    state.log = state.log.filter((e) => e.id !== id);
+  if (action === "deleteEntry") {
+    const i = state.log.findIndex((e) => e.id === id);
+    const [removed] = state.log.splice(i, 1);
     save(); renderAll();
+    notify("Entry deleted.", { label: "Undo", run: () => { state.log.splice(i, 0, removed); save(); renderAll(); } });
   }
 });
 
@@ -784,7 +890,99 @@ $("#resetBtn").addEventListener("click", (ev) => {
 });
 
 // ===================================================================
-// 7. Start
+// 7. Running JavaScript safely in a Web Worker
+// ===================================================================
+// The code runs in a separate thread with no access to the page, and we stop it after 4 seconds
+// (so an infinite loop can't freeze the site). console.log is redirected back to us.
+const WORKER_PRELUDE = `"use strict";
+const __fmt = (v) => typeof v === "string" ? v : (() => { try { return JSON.stringify(v) ?? String(v); } catch { return String(v); } })();
+const __send = (type) => (...a) => postMessage({ type, text: a.map(__fmt).join(" ") });
+console.log = console.info = console.debug = __send("log");
+console.warn = __send("warn"); console.error = __send("error");
+(async () => {
+`;
+const WORKER_END = `
+})().then(() => postMessage({ type: "done" }), (e) => { postMessage({ type: "error", text: (e && e.name ? e.name + ": " + e.message : String(e)) }); postMessage({ type: "done" }); });`;
+
+function runJS(code, out) {
+  out.textContent = "";
+  const write = (text, cls) => {
+    const line = document.createElement("div");
+    if (cls) line.className = cls;
+    line.textContent = text;
+    out.append(line);
+  };
+  let worker;
+  try {
+    const url = URL.createObjectURL(new Blob([WORKER_PRELUDE + code + WORKER_END], { type: "text/javascript" }));
+    worker = new Worker(url);
+    URL.revokeObjectURL(url);
+  } catch (err) {
+    write("This browser can't run code here: " + err.message, "err");
+    return;
+  }
+  let finished = false;
+  const stop = (msg) => { worker.terminate(); if (msg) write(msg, "muted"); };
+  const hardStop = setTimeout(() => { if (!finished) stop("Stopped after 4 seconds (an infinite loop?)"); }, 4000);
+  worker.onmessage = (e) => {
+    if (e.data.type === "done") {
+      finished = true;
+      clearTimeout(hardStop);
+      setTimeout(() => { stop(); if (!out.textContent) write("(no output)", "muted"); }, 1500);  // allow pending timers
+      return;
+    }
+    write(e.data.text, e.data.type === "error" ? "err" : e.data.type === "warn" ? "warn" : "");
+  };
+  worker.onerror = (e) => {               // syntax errors land here
+    e.preventDefault();
+    finished = true;
+    clearTimeout(hardStop);
+    write(e.message || "Error", "err");
+    stop();
+  };
+}
+
+const PLAY_EXAMPLE = `// Try editing this and press Run (or Ctrl+Enter).
+const scores = [72, 91, 85, 64, 99];
+const avg = scores.reduce((a, b) => a + b, 0) / scores.length;
+console.log("average:", avg);
+console.log("passed:", scores.filter(s => s >= 70));
+
+function fib(n) { return n < 2 ? n : fib(n - 1) + fib(n - 2); }
+console.log([...Array(10).keys()].map(fib));
+`;
+const playCode = $("#playCode");
+playCode.value = state.playCode ?? PLAY_EXAMPLE;
+window.addEventListener("hashchange", () => { if (location.hash === "#play") playCode.value = state.playCode ?? PLAY_EXAMPLE; });
+playCode.addEventListener("input", () => { state.playCode = playCode.value; save(); });
+playCode.addEventListener("keydown", (ev) => {
+  if (ev.key === "Tab" && !ev.shiftKey) {                  // Tab inserts 2 spaces instead of leaving the box
+    ev.preventDefault();
+    playCode.setRangeText("  ", playCode.selectionStart, playCode.selectionEnd, "end");
+  }
+  if (ev.key === "Enter" && (ev.ctrlKey || ev.metaKey)) { ev.preventDefault(); runJS(playCode.value, $("#playOut")); }
+});
+$("#playRun").addEventListener("click", () => runJS(playCode.value, $("#playOut")));
+$("#playClear").addEventListener("click", () => ($("#playOut").textContent = ""));
+$("#playReset").addEventListener("click", () => { playCode.value = PLAY_EXAMPLE; state.playCode = null; save(); });
+
+// Copy the whole log as a Markdown journal (nice to commit to GitHub as JOURNAL.md).
+$("#copyLogMd").addEventListener("click", async () => {
+  const lines = ["# My 90-Day Code Journey", ""];
+  for (const e of [...state.log].sort((a, b) => a.date.localeCompare(b.date))) {
+    const t = TOPIC_BY_ID[e.topic];
+    lines.push(`## ${e.date} · Day ${daysBetween(state.startDate, e.date) + 1} · ${e.hours}h${t ? ` · Week ${t.week}: ${t.title}` : ""}`, "");
+    lines.push(`**Learned:** ${e.learned}`, "");
+    if (e.struggles) lines.push(`**Hard:** ${e.struggles}`, "");
+    if (e.link) lines.push(`Code: ${e.link}`, "");
+  }
+  const md = lines.join("\n");
+  try { await navigator.clipboard.writeText(md); notify("Log copied as Markdown."); }
+  catch { $("#backupText").value = md; location.hash = "setup"; notify("Copy it from the backup box."); }
+});
+
+// ===================================================================
+// 8. Start
 // ===================================================================
 renderAll();
 route();

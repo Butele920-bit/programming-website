@@ -11,6 +11,7 @@
   <link rel="stylesheet" href="css/style.css">
 </head>
 <body>
+  <button class="skip" data-skip type="button">Skip to content</button>
   <header class="top">
     <a class="brand" href="#home" aria-label="Code Journey home">
       <svg viewBox="0 0 32 32" width="26" height="26" aria-hidden="true"><rect width="32" height="32" rx="8" fill="var(--accent)"/><path d="M12 10l-5 6 5 6M20 10l5 6-5 6" stroke="#fff" stroke-width="2.4" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>
@@ -20,12 +21,13 @@
       <a href="#home" data-nav="home">Today</a>
       <a href="#learn" data-nav="learn">Learn</a>
       <a href="#review" data-nav="review">Review <span id="dueCount" class="count"></span></a>
+      <a href="#play" data-nav="play">Playground</a>
       <a href="#log" data-nav="log">Daily log</a>
       <a href="#setup" data-nav="setup">Setup</a>
     </nav>
   </header>
 
-  <main>
+  <main id="main" tabindex="-1">
     <!-- TODAY -->
     <section id="view-home" class="view">
       <div id="hero" class="hero"></div>
@@ -40,6 +42,8 @@
           <div id="weekHours" class="hours-chart" aria-label="Hours studied per plan week"></div>
         </div>
       </div>
+      <h2>Achievements</h2>
+      <div id="badges" class="badges"></div>
       <div class="two-col">
         <div>
           <h2>Last 90 days</h2>
@@ -89,6 +93,24 @@
       <article id="lesson" class="reader"></article>
     </section>
 
+    <!-- PLAYGROUND -->
+    <section id="view-play" class="view">
+      <div class="page-head">
+        <h1>JavaScript playground</h1>
+        <p class="lead">Write JavaScript and run it instantly. <code>console.log</code> output appears below.
+          Code runs in a sandboxed worker, so there's no page access (no <code>document</code>), and it stops after 4 seconds.</p>
+      </div>
+      <div class="card">
+        <textarea id="playCode" class="code-input" rows="14" spellcheck="false" aria-label="JavaScript code"></textarea>
+        <div class="btn-row" style="margin:.8rem 0 0">
+          <button class="btn" id="playRun">Run (Ctrl+Enter)</button>
+          <button class="btn ghost" id="playClear">Clear output</button>
+          <button class="btn ghost" id="playReset">Reset example</button>
+        </div>
+        <pre id="playOut" class="run-out" aria-live="polite"></pre>
+      </div>
+    </section>
+
     <!-- DAILY LOG -->
     <section id="view-log" class="view">
       <div class="page-head">
@@ -102,17 +124,20 @@
           <label class="grow">Topic <select name="topic" id="topicSelect"></select></label>
         </div>
         <label>What did I learn or build?
-          <textarea name="learned" rows="4" required placeholder="Today I learned how bisection search works: …"></textarea></label>
+          <textarea name="learned" rows="4" required placeholder="Today I learned how bisection search works: …"></textarea>
+          <span class="muted small">You can use Markdown: **bold**, `code`, - lists, ```code blocks```.</span></label>
         <label>What was hard or confusing?
           <textarea name="struggles" rows="2"></textarea></label>
         <label>Link to my code (GitHub commit, repo, gist)
           <input type="url" name="link" placeholder="https://github.com/…"></label>
         <button type="submit" class="btn">Save entry</button>
       </form>
+      <details class="card" id="notesAll"><summary class="panel-title" style="cursor:pointer;margin:0">All my topic notes</summary><div id="notesList"></div></details>
       <h2>History</h2>
       <div class="toolbar">
         <input type="search" id="logSearch" placeholder="Search your log…" aria-label="Search log" style="max-width:320px;margin:0">
         <select id="logWeek" aria-label="Filter by week" style="max-width:200px;margin:0"></select>
+        <button class="btn ghost small" id="copyLogMd">Copy log as Markdown</button>
       </div>
       <div id="entries"></div>
     </section>

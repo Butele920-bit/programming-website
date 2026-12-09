@@ -295,3 +295,32 @@ code, pre, kbd { font-variant-ligatures: none; font-feature-settings: "liga" 0, 
   details.qa > div { display: block !important; }
   .box, details.qa { break-inside: avoid; }
 }
+
+/* ---------- Version 4 additions ---------- */
+.skip { position: absolute; left: -9999px; top: 8px; z-index: 100; background: var(--ink); color: var(--bg); border: 0; border-radius: 8px; padding: .6rem 1rem; font: 500 15px var(--sans); }
+.skip:focus { left: 8px; }
+main:focus { outline: none; }
+h1[tabindex="-1"]:focus { outline: none; }
+
+.run-bar { display: flex; gap: .4rem; margin: -.6rem 0 .6rem; }
+.run-out { background: #23211f; color: #f3efe6; border-color: #23211f; min-height: 0; font-size: 13.5px; }
+.run-out:empty { display: none; }
+.run-out .err { color: #ff9b8a; }
+.run-out .warn { color: #ffd479; }
+.run-out .muted { color: #a8a39a; font-style: italic; }
+.code-input { font: 14px/1.55 var(--mono); background: #f5f3ec; min-height: 280px; tab-size: 2; white-space: pre; overflow-wrap: normal; overflow-x: auto; }
+
+.badges { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: .6rem; }
+.badge { display: flex; gap: .7rem; align-items: center; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: .7rem .9rem; opacity: .55; }
+.badge.got { opacity: 1; border-color: #efcfc1; background: var(--accent-soft); }
+.medal { font-size: 22px; color: var(--accent); width: 28px; text-align: center; }
+.ring-row { display: flex; gap: .8rem; align-items: center; padding-bottom: .8rem; margin-bottom: .8rem; border-bottom: 1px solid var(--line); }
+
+.entry-md { margin: .4rem 0; }
+.entry-md > b { display: block; font-size: 14px; color: var(--muted); font-weight: 600; }
+.entry-md p { margin: .2rem 0; white-space: normal; }
+.entry-md pre { margin: .4rem 0; }
+.note-item { border-top: 1px solid var(--line); padding: .7rem 0; }
+
+.toast.interactive { pointer-events: auto; }
+.toast-btn { background: none; border: 1px solid currentColor; color: inherit; border-radius: 6px; padding: .2rem .6rem; margin-left: .5rem; font: 600 14px var(--sans); cursor: pointer; }

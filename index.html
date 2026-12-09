@@ -4,6 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>90-Day Code Journey</title>
+  <meta name="claude:search" content="A personal 90-day study tracker for learning programming from scratch. It has a 12-week university-style syllabus from computer basics through Python, C, algorithms, web development and a capstone, with buttons to mark topics done or skip ones you already know. A daily log records hours and lessons, and a dark dashboard shows progress, streaks and a study heatmap.">
   <link rel="stylesheet" href="css/style.css">
 </head>
 <body>
@@ -79,10 +80,14 @@
         <button id="exportBtn">Export progress (JSON)</button>
         <label class="filebtn">Import progress <input type="file" id="importFile" accept="application/json"></label>
         <button id="resetBtn" class="danger">Reset everything</button>
+        <label class="muted">Backup text: Export fills this box. To restore, paste a backup here and click "Import from text".
+          <textarea id="backupText" rows="5"></textarea></label>
+        <button id="importText" class="ghost">Import from text</button>
       </div>
     </section>
   </main>
 
+  <div id="toast" class="toast" role="status"></div>
   <footer class="muted">Built with plain HTML, CSS and JavaScript, so you can read every line: index.html, css/style.css, js/syllabus.js, js/app.js</footer>
 
   <!-- Order matters: app.js uses the SYLLABUS variable defined in syllabus.js -->

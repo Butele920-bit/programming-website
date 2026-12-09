@@ -36,7 +36,32 @@ function load() {
 }
 
 function save() {
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+  } catch (err) {
+    notify("Could not save in this browser. Use Settings → Backup to keep a copy.");
+  }
+}
+
+// Show a short message at the bottom of the screen.
+// (We don't use pop-up alerts because some embedded viewers block them.)
+function notify(msg) {
+  const el = $("#toast");
+  el.textContent = msg;
+  el.classList.add("show");
+  clearTimeout(notify.timer);
+  notify.timer = setTimeout(() => el.classList.remove("show"), 3000);
+}
+
+// Ask "are you sure?" without a pop-up: the first click arms the button,
+// and a second click within 4 seconds returns true.
+function confirmClick(btn, question) {
+  if (btn.dataset.armed) return true;
+  btn.dataset.armed = "1";
+  const original = btn.textContent;
+  btn.textContent = question;
+  setTimeout(() => { delete btn.dataset.armed; btn.textContent = original; }, 4000);
+  return false;
 }
 
 let state = load();
@@ -254,7 +279,7 @@ document.addEventListener("click", (ev) => {
     week.topics.forEach((t) => (state.topics[t.id] = { ...(state.topics[t.id] || {}), status }));
     save(); render();
   }
-  if (action === "deleteEntry" && confirm("Delete this log entry?")) {
+  if (action === "deleteEntry" && confirmClick(btn, "Click again to delete")) {
     state.log = state.log.filter((e) => e.id !== id);
     save(); render();
   }
@@ -296,12 +321,16 @@ $("#saveSettings").addEventListener("click", () => {
   state.startDate = $("#startDate").value || todayISO();
   state.dailyGoal = Number($("#dailyGoal").value) || 3;
   save(); render();
-  alert("Settings saved.");
+  notify("Settings saved.");
 });
 
-// Export: turn state into a downloadable JSON file.
-$("#exportBtn").addEventListener("click", () => {
-  const blob = new Blob([JSON.stringify(state, null, 2)], { type: "application/json" });
+// Export: turn state into JSON text, show it, copy it, and try to download it.
+$("#exportBtn").addEventListener("click", async () => {
+  const json = JSON.stringify(state, null, 2);
+  $("#backupText").value = json;
+  try { await navigator.clipboard.writeText(json); notify("Backup copied to clipboard and shown in the box below."); }
+  catch { notify("Backup shown in the box below. Copy it somewhere safe."); }
+  const blob = new Blob([json], { type: "application/json" });
   const a = document.createElement("a");
   a.href = URL.createObjectURL(blob);
   a.download = `code-journey-backup-${todayISO()}.json`;
@@ -309,26 +338,30 @@ $("#exportBtn").addEventListener("click", () => {
   URL.revokeObjectURL(a.href);
 });
 
-// Import: read a JSON file and replace state.
-$("#importFile").addEventListener("change", async (ev) => {
-  const file = ev.target.files[0];
-  if (!file) return;
+// Import: replace state with a backup (from a file or pasted text).
+function importJSON(text) {
   try {
-    const data = JSON.parse(await file.text());
-    if (!Array.isArray(data.log) || typeof data.topics !== "object") throw new Error("Not a valid backup file");
+    const data = JSON.parse(text);
+    if (!Array.isArray(data.log) || typeof data.topics !== "object") throw new Error("Not a valid backup");
     state = Object.assign(defaultState(), data);
     save(); render();
-    alert("Progress imported.");
+    notify("Progress imported.");
   } catch (err) {
-    alert("Import failed: " + err.message);
+    notify("Import failed: " + err.message);
   }
+}
+$("#importFile").addEventListener("change", async (ev) => {
+  const file = ev.target.files[0];
+  if (file) importJSON(await file.text());
   ev.target.value = "";
 });
+$("#importText").addEventListener("click", () => importJSON($("#backupText").value));
 
-$("#resetBtn").addEventListener("click", () => {
-  if (confirm("This deletes ALL your progress in this browser. Export a backup first. Continue?")) {
+$("#resetBtn").addEventListener("click", (ev) => {
+  if (confirmClick(ev.target, "Click again: this deletes ALL progress")) {
     state = defaultState();
     save(); render();
+    notify("Everything was reset.");
   }
 });
 

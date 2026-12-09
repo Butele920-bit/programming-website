@@ -15,6 +15,7 @@
 // ===================================================================
 
 const STORAGE_KEY = "codeJourney.v1";   // keep this key so old progress still loads
+const DATA_VERSION = 5;                  // bump when the saved format changes, and add a step to migrate()
 const TOTAL_DAYS = 90;
 
 function defaultState() {
@@ -30,19 +31,35 @@ function defaultState() {
     bookmarks: [],     // topic ids
     projects: {},      // { weekNumber: true } when the week project is finished
     reviewsDone: 0,    // how many flashcards you've graded (for achievements)
-    playCode: null,    // your Playground draft
+    playCode: null,    // your Playground draft (JavaScript)
+    playPy: null,      // your Playground draft (Python)
+    playLang: "py",
+    welcomed: false,   // hide the welcome card once dismissed
+    timer: { start: null, elapsed: 0 },   // study stopwatch (ms); start is a timestamp while running
+    version: DATA_VERSION,
   };
 }
 
 function load() {
   try {
     const saved = JSON.parse(localStorage.getItem(STORAGE_KEY)) || {};
-    const fresh = defaultState();
-    // Merge so that fields added in newer versions exist even in old saved data.
-    return { ...fresh, ...saved, prefs: { ...fresh.prefs, ...(saved.prefs || {}) } };
+    return migrate(saved);
   } catch (err) {
     return defaultState();   // storage blocked or corrupted: start fresh
   }
+}
+
+// Bring saved data from any older version up to the current format.
+function migrate(saved) {
+  const fresh = defaultState();
+  const isNew = Object.keys(saved).length === 0;
+  const out = { ...fresh, ...saved, prefs: { ...fresh.prefs, ...(saved.prefs || {}) }, timer: { ...fresh.timer, ...(saved.timer || {}) } };
+  if (!saved.version || saved.version < 5) {
+    out.welcomed = !isNew;           // people upgrading from v1-v4 have already seen the site
+    out.log = (out.log || []).map((e) => ({ ...e, hours: Number(e.hours) || 0 }));
+  }
+  out.version = DATA_VERSION;
+  return out;
 }
 
 function save() {
@@ -207,14 +224,21 @@ function longestStreak() {
 // 4. Rendering
 // ===================================================================
 
+// Render only the page you're looking at (faster), plus the Review badge in the header.
+// Other pages render when you open them (see route()).
+const RENDERERS = {
+  home: () => renderHome(),
+  learn: () => renderLearn(),
+  review: () => renderReview(),
+  log: () => { renderLog(); renderNotes(); },
+  setup: () => renderSetup(),
+  lesson: () => renderLesson(currentTopic),
+  guide: () => renderGuide(),
+  play: () => {},
+};
 function renderAll() {
-  renderHome();
-  renderLearn();
-  renderLog();
-  renderReview();
-  renderNotes();
-  renderSetup();
-  if (currentView === "lesson") renderLesson(currentTopic);
+  RENDERERS[currentView]?.();
+  $("#dueCount").textContent = dueCards().length || "";
 }
 
 function renderHome() {
@@ -225,6 +249,19 @@ function renderHome() {
   // Prefer the lesson you were reading (if unfinished); otherwise the first unfinished topic.
   const next = (last && topicStatus(last.id) === "todo") ? last : ALL_TOPICS.find((t) => topicStatus(t.id) === "todo");
   const resuming = next && next === last;
+
+  $("#welcome").innerHTML = state.welcomed ? "" : `<div class="card welcome">
+    <h2 style="margin-top:0">Welcome to your 90-day journey</h2>
+    <p>This is a demanding course: about <b>${state.dailyGoal} hours a day</b> for 12 weeks, from how computers work to shipping your own full-stack website.
+      Every topic has a written lesson, lecture videos, check-yourself questions and an exercise.</p>
+    <div class="form row-inline">
+      <label>My start date <input type="date" id="wStart" value="${esc(state.startDate)}"></label>
+      <label>Hours per day <input type="number" id="wGoal" min="0.5" max="16" step="0.5" value="${state.dailyGoal}"></label>
+    </div>
+    <p class="small muted">Already know some topics? Open <a href="#learn">Learn</a> and use <b>I know this</b>, or take a week's <b>placement test</b>.
+      Read <a href="#guide">how to use this site</a> for the daily routine.</p>
+    <div class="btn-row" style="margin:0"><button class="btn" data-action="welcomeDone">Start learning</button></div>
+  </div>`;
 
   $("#hero").innerHTML = next ? `
     <div>
@@ -305,6 +342,8 @@ function renderHome() {
       <div class="hbar ${i + 1 === s.scheduledWeek ? "now" : ""}" style="height:${Math.max(2, (h / maxH) * AREA)}px"></div>
       <span>${i + 1}</span></div>`).join("") +
     `<div class="goal-line" style="bottom:${22 + (goal / maxH) * AREA}px"><span>goal ${goal}h / week</span></div>`;
+
+  renderTimer();
 
   // Achievements
   const read = ALL_TOPICS.filter((t) => state.topics[t.id]?.read).length;
@@ -514,12 +553,16 @@ function renderLesson(id) {
     b.type = "button";
     b.textContent = "Copy";
     pre.appendChild(b);
-    // Runnable JavaScript examples (marked ```js in the lesson) get Run and Edit buttons.
-    if (pre.dataset.lang === "js") {
+    // Runnable examples get Run buttons: ```js (JavaScript) and ```py (Python, checked to run cleanly).
+    // Other Python blocks (```python) are fragments, so they only get "Try in Playground".
+    const lang = pre.dataset.lang;
+    const runnable = lang === "js" || lang === "py";
+    if (runnable || lang === "python") {
       const bar = document.createElement("div");
       bar.className = "run-bar";
-      bar.innerHTML = `<button type="button" class="btn small" data-run>▶ Run</button>
-        <button type="button" class="btn small ghost" data-edit>Edit in Playground</button>`;
+      bar.dataset.lang = lang === "js" ? "js" : "py";
+      bar.innerHTML = `${runnable ? `<button type="button" class="btn small" data-run>▶ Run</button>` : ""}
+        <button type="button" class="btn small ghost" data-edit>${runnable ? "Edit in Playground" : "Try in Playground"}</button>`;
       const out = document.createElement("pre");
       out.className = "run-out";
       out.hidden = true;
@@ -601,6 +644,28 @@ function renderNotes() {
     : `<p class="muted small">No notes yet. Every lesson has a notes box at the bottom.</p>`;
 }
 
+// ---- Study timer (a stopwatch that survives page reloads) ----
+function timerMs() {
+  const t = state.timer;
+  return t.elapsed + (t.start ? Date.now() - t.start : 0);
+}
+function fmtTime(ms) {
+  const sec = Math.floor(ms / 1000);
+  return [Math.floor(sec / 3600), Math.floor(sec / 60) % 60, sec % 60].map((n) => String(n).padStart(2, "0")).join(":");
+}
+function renderTimer() {
+  const running = !!state.timer.start;
+  $("#timer").innerHTML = `
+    <div><div class="panel-title" style="margin:0">Study timer</div><div class="small muted">Keeps running if you close the page.</div></div>
+    <div class="clock" id="clock" aria-live="off">${fmtTime(timerMs())}</div>
+    <div class="btn-row" style="margin:0">
+      <button class="btn small${running ? " ghost" : ""}" data-action="timerToggle">${running ? "Pause" : timerMs() ? "Resume" : "Start"}</button>
+      <button class="btn small ghost" data-action="timerLog" ${timerMs() < 60000 ? "disabled" : ""}>Log this time</button>
+      <button class="btn small ghost" data-action="timerReset" ${timerMs() ? "" : "disabled"}>Reset</button>
+    </div>`;
+}
+setInterval(() => { if (state.timer.start && currentView === "home") $("#clock").textContent = fmtTime(timerMs()); }, 1000);
+
 function renderSetup() {
   $("#startDate").value = state.startDate;
   $("#dailyGoal").value = state.dailyGoal;
@@ -618,11 +683,12 @@ function route() {
   if (TOPIC_BY_ID[hash]) {
     currentView = "lesson";
     currentTopic = hash;
-    if (state.lastLesson !== hash) { state.lastLesson = hash; save(); renderHome(); }
+    if (state.lastLesson !== hash) { state.lastLesson = hash; save(); }
     renderLesson(hash);
   } else {
-    currentView = ["home", "learn", "review", "play", "log", "setup"].includes(hash) ? hash : "home";
+    currentView = ["home", "learn", "review", "play", "log", "setup", "guide"].includes(hash) ? hash : "home";
   }
+  if (currentView !== "lesson") RENDERERS[currentView]();
   $$(".view").forEach((v) => v.classList.toggle("active", v.id === "view-" + currentView));
   $$("[data-nav]").forEach((a) => {
     const on = a.dataset.nav === currentView || (currentView === "lesson" && a.dataset.nav === "learn");
@@ -663,16 +729,22 @@ document.addEventListener("click", async (ev) => {
     const bar = runBtn.closest(".run-bar");
     const out = bar.nextElementSibling;
     out.hidden = false;
-    runJS(bar.previousElementSibling.querySelector("code").textContent, out);
+    const code = bar.previousElementSibling.querySelector("code").textContent;
+    bar.dataset.lang === "js" ? runJS(code, out) : runPy(code, out);
     return;
   }
   const editBtn = ev.target.closest("[data-edit]");
   if (editBtn) {
-    state.playCode = editBtn.closest(".run-bar").previousElementSibling.querySelector("code").textContent;
+    const bar = editBtn.closest(".run-bar");
+    const code = bar.previousElementSibling.querySelector("code").textContent;
+    state.playLang = bar.dataset.lang;
+    if (state.playLang === "js") state.playCode = code; else state.playPy = code;
     save();
     location.hash = "play";
     return;
   }
+  const pick = ev.target.closest("[data-lang-pick]");
+  if (pick) { state.playLang = pick.dataset.langPick; save(); loadPlay(); return; }
 
   const goto = ev.target.closest("[data-goto]");
   if (goto) { document.getElementById(goto.dataset.goto)?.scrollIntoView({ behavior: "smooth" }); return; }
@@ -681,7 +753,37 @@ document.addEventListener("click", async (ev) => {
   if (!btn) return;
   const { action, id } = btn.dataset;
 
-  if (action === "done") { setTopic(id, { status: "done", date: todayISO() }); notify("Marked as done."); }
+  if (action === "done") {
+    setTopic(id, { status: "done", date: todayISO() });
+    const t = TOPIC_BY_ID[id];
+    const nextT = ALL_TOPICS[ALL_TOPICS.findIndex((x) => x.id === id) + 1];
+    const weekDone = WEEK_BY_NUM[t.week].topics.every((x) => topicStatus(x.id) !== "todo");
+    const msg = weekDone ? `Week ${t.week} complete! Don't forget the week project.` : "Marked as done.";
+    notify(msg, nextT ? { label: "Next lesson →", run: () => (location.hash = nextT.id) } : undefined);
+  }
+  if (action === "welcomeDone") {
+    state.startDate = $("#wStart").value || todayISO();
+    state.dailyGoal = Number($("#wGoal").value) || 3;
+    state.welcomed = true;
+    save(); renderAll();
+    notify("All set. Your first lesson is below.");
+  }
+  if (action === "timerToggle") {
+    const t = state.timer;
+    if (t.start) { t.elapsed += Date.now() - t.start; t.start = null; } else { t.start = Date.now(); }
+    save(); renderTimer();
+  }
+  if (action === "timerReset") { state.timer = { start: null, elapsed: 0 }; save(); renderTimer(); }
+  if (action === "timerLog") {
+    const hours = Math.round((timerMs() / 3600000) * 4) / 4 || 0.25;   // round to the nearest 15 minutes
+    state.timer = { start: null, elapsed: 0 };
+    save();
+    location.hash = "log";
+    form.hours.value = hours;
+    form.topic.value = state.lastLesson || "";
+    form.learned.focus();
+    notify(`${hours}h added to the form. Write what you learned and save.`);
+  }
   if (action === "skip") { setTopic(id, { status: "skipped" }); notify("Skipped. You can undo it from Learn."); }
   if (action === "undo") setTopic(id, { status: "todo" });
   if (action === "skipWeek" || action === "unskipWeek") {
@@ -719,7 +821,7 @@ document.addEventListener("click", async (ev) => {
     state.review[key] = { box, due: addDays(todayISO(), btn.dataset.ok === "1" ? INTERVALS[old] : 1) };
     revealed = false;
     state.reviewsDone = (state.reviewsDone || 0) + 1;
-    save(); renderReview(); renderHome();
+    save(); renderAll();
   }
   if (action === "deleteEntry") {
     const i = state.log.findIndex((e) => e.id === id);
@@ -804,7 +906,7 @@ window.addEventListener("scroll", () => {
   const reachedEnd = qs ? qs.getBoundingClientRect().top < innerHeight : pct > 0.9;
   if (reachedEnd && hasLesson(currentTopic) && !state.topics[currentTopic]?.read) {
     state.topics[currentTopic] = { ...(state.topics[currentTopic] || {}), read: true };
-    save(); renderHome(); renderLearn();
+    save(); renderLesson(currentTopic);
     notify("Lesson read. Now try the exercise!");
   }
 }, { passive: true });
@@ -867,7 +969,7 @@ function importJSON(text) {
   try {
     const data = JSON.parse(text);
     if (!Array.isArray(data.log) || typeof data.topics !== "object") throw new Error("not a valid backup");
-    state = Object.assign(defaultState(), data);
+    state = migrate(data);
     save(); renderAll();
     notify("Progress imported.");
   } catch (err) {
@@ -951,20 +1053,40 @@ console.log("passed:", scores.filter(s => s >= 70));
 function fib(n) { return n < 2 ? n : fib(n - 1) + fib(n - 2); }
 console.log([...Array(10).keys()].map(fib));
 `;
+const PLAY_EXAMPLE_PY = `# Try editing this and press Run (or Ctrl+Enter).
+scores = [72, 91, 85, 64, 99]
+print("average:", sum(scores) / len(scores))
+print("passed:", [s for s in scores if s >= 70])
+
+def fib(n):
+    return n if n < 2 else fib(n - 1) + fib(n - 2)
+
+print([fib(i) for i in range(10)])
+`;
 const playCode = $("#playCode");
-playCode.value = state.playCode ?? PLAY_EXAMPLE;
-window.addEventListener("hashchange", () => { if (location.hash === "#play") playCode.value = state.playCode ?? PLAY_EXAMPLE; });
-playCode.addEventListener("input", () => { state.playCode = playCode.value; save(); });
+const isPy = () => state.playLang !== "js";
+function loadPlay() {
+  playCode.value = isPy() ? (state.playPy ?? PLAY_EXAMPLE_PY) : (state.playCode ?? PLAY_EXAMPLE);
+  playCode.setAttribute("aria-label", isPy() ? "Python code" : "JavaScript code");
+  $$("[data-lang-pick]").forEach((b) => b.classList.toggle("ghost", b.dataset.langPick !== state.playLang));
+}
+const runPlay = () => (isPy() ? runPy : runJS)(playCode.value, $("#playOut"));
+loadPlay();
+window.addEventListener("hashchange", () => { if (location.hash === "#play") loadPlay(); });
+playCode.addEventListener("input", () => { if (isPy()) state.playPy = playCode.value; else state.playCode = playCode.value; save(); });
 playCode.addEventListener("keydown", (ev) => {
   if (ev.key === "Tab" && !ev.shiftKey) {                  // Tab inserts 2 spaces instead of leaving the box
     ev.preventDefault();
     playCode.setRangeText("  ", playCode.selectionStart, playCode.selectionEnd, "end");
   }
-  if (ev.key === "Enter" && (ev.ctrlKey || ev.metaKey)) { ev.preventDefault(); runJS(playCode.value, $("#playOut")); }
+  if (ev.key === "Enter" && (ev.ctrlKey || ev.metaKey)) { ev.preventDefault(); runPlay(); }
 });
-$("#playRun").addEventListener("click", () => runJS(playCode.value, $("#playOut")));
+$("#playRun").addEventListener("click", runPlay);
 $("#playClear").addEventListener("click", () => ($("#playOut").textContent = ""));
-$("#playReset").addEventListener("click", () => { playCode.value = PLAY_EXAMPLE; state.playCode = null; save(); });
+$("#playReset").addEventListener("click", () => {
+  if (isPy()) state.playPy = null; else state.playCode = null;
+  save(); loadPlay();
+});
 
 // Copy the whole log as a Markdown journal (nice to commit to GitHub as JOURNAL.md).
 $("#copyLogMd").addEventListener("click", async () => {
@@ -982,7 +1104,166 @@ $("#copyLogMd").addEventListener("click", async () => {
 });
 
 // ===================================================================
-// 8. Start
+// 8. Running Python with Pyodide (CPython compiled to WebAssembly), in a Web Worker
 // ===================================================================
-renderAll();
+// Pyodide is downloaded once from a CDN, then reused for every run. A run that takes longer
+// than 10 seconds is stopped by terminating the worker (the next run reloads Python).
+const PYODIDE_URL = window.PYODIDE_URL || "https://cdn.jsdelivr.net/pyodide/v0.26.4/full/";
+const PY_WORKER_SRC = `
+importScripts("${PYODIDE_URL}pyodide.js");
+let py = null;
+const ready = loadPyodide({ indexURL: "${PYODIDE_URL}" }).then((p) => {
+  py = p;
+  py.setStdout({ batched: (s) => postMessage({ type: "log", text: s }) });
+  py.setStderr({ batched: (s) => postMessage({ type: "error", text: s }) });
+  py.setStdin({ stdin: () => null });              // input() gets end-of-file
+  postMessage({ type: "ready" });
+}, (e) => postMessage({ type: "loadfail", text: String(e) }));
+onmessage = async (e) => {
+  await ready;
+  if (!py) return;
+  const ns = py.globals.get("dict")();             // a fresh namespace for every run
+  try {
+    await py.runPythonAsync(e.data, { globals: ns });
+  } catch (err) {
+    const msg = String(err.message || err);
+    const i = msg.indexOf('File "<exec>"');        // hide Pyodide's own internal frames
+    postMessage({ type: "error", text: i >= 0 ? "Traceback (most recent call last):\\n  " + msg.slice(i) : msg });
+  } finally {
+    ns.destroy();
+  }
+  postMessage({ type: "done" });
+};`;
+
+let pyWorker = null;
+let pyReady = false;
+
+function getPyWorker() {
+  if (!pyWorker) {
+    const url = URL.createObjectURL(new Blob([PY_WORKER_SRC], { type: "text/javascript" }));
+    pyWorker = new Worker(url);
+    URL.revokeObjectURL(url);
+    pyReady = false;
+  }
+  return pyWorker;
+}
+
+function runPy(code, out) {
+  out.hidden = false;
+  out.textContent = "";
+  const write = (text, cls) => {
+    const line = document.createElement("div");
+    if (cls) line.className = cls;
+    line.textContent = text;
+    out.append(line);
+  };
+  let w;
+  try { w = getPyWorker(); } catch (err) { write("This browser can't run Python here: " + err.message, "err"); return; }
+  if (!pyReady) write("Loading Python… (the first time takes a few seconds)", "muted loading");
+  let timer = pyReady ? setTimeout(kill, 10000) : null;
+  // If Python hasn't loaded after 90 seconds, the download failed (Pyodide doesn't always report it).
+  const loadTimer = pyReady ? null : setTimeout(() => {
+    out.querySelector(".loading")?.remove();
+    write("Python didn't load. Check your internet connection and press Run again.", "err");
+    w.terminate();
+    pyWorker = null;
+  }, 90000);
+  function kill() {
+    w.terminate();
+    pyWorker = null;
+    write("Stopped after 10 seconds (an infinite loop?). Python will reload on the next run.", "muted");
+  }
+  w.onerror = (e) => { e.preventDefault(); write("Python failed to start: " + (e.message || "network error"), "err"); pyWorker = null; };
+  w.onmessage = (e) => {
+    const { type, text } = e.data;
+    if (type === "ready") {
+      pyReady = true;
+      clearTimeout(loadTimer);
+      out.querySelector(".loading")?.remove();
+      timer = setTimeout(kill, 10000);
+    } else if (type === "loadfail") {
+      clearTimeout(loadTimer);
+      out.querySelector(".loading")?.remove();
+      write("Couldn't download Python. Check your internet connection and try again.", "err");
+      pyWorker = null;
+    } else if (type === "done") {
+      clearTimeout(timer);
+      if (!out.textContent) write("(no output)", "muted");
+    } else {
+      write(text, type === "error" ? "err" : "");
+      if (type === "error" && /EOFError/.test(text)) write("Tip: input() can't be used here. Replace it with a fixed value to experiment.", "muted");
+    }
+  };
+  w.postMessage(code);
+}
+
+// ---- Guide page ----
+const GUIDE = `# How to use this site
+
+This is your 90-day course and study journal. The course is **demanding** on purpose: plan on about 3 hours a day.
+
+## Your daily routine
+
+1. Open **Today**. It shows the next lesson (or the one you were reading). Start the **study timer**.
+2. **Read** the lesson. Code examples marked with ▶ **Run** run right in the page, so experiment with them.
+3. Answer the **Check yourself** questions *before* revealing the answers.
+4. **Watch** the week's lecture video (in the lesson's *Watch* box) if anything is unclear.
+5. Do the **exercise**, typing the code yourself, then tick *I finished this exercise*.
+6. **Commit** your code to GitHub.
+7. Press **Log this time** on the timer and write what you learned in the **Daily log**.
+8. Spend 10 minutes on **Review**: spaced-repetition flashcards from the lessons you've read.
+
+At the end of each week, do the **week project** and tick it off.
+
+## Skipping what you already know
+
+- On **Learn**, press **I know this** on any topic, or **I know this whole week**.
+- Not sure? Take the week's **placement test**. Score 80% or more and you can skip the week.
+- Everything can be undone.
+
+## The pages
+
+| Page | What it's for |
+|---|---|
+| **Today** | Next lesson, timer, today's goal ring, stats, hours per week, achievements |
+| **Learn** | The 12-week syllabus, search, bookmarks, placement tests |
+| **Review** | Spaced-repetition flashcards (1, 3, 7, 14, 30, 60 days) |
+| **Playground** | Run your own Python or JavaScript |
+| **Daily log** | Your journal: hours, what you learned, struggles, code links, notes |
+| **Setup** | Start date, daily goal, backup and restore |
+
+Keyboard: \`/\` searches, and **←** and **→** move between lessons.
+
+## Your data
+
+Progress is saved **in this browser only**. Use **Setup → Export progress** regularly and keep the backup somewhere safe (commit it to GitHub!). Use **Import** to restore it on another device.
+
+## Reading the code
+
+The whole site is plain HTML, CSS and JavaScript, so you can read every line (weeks 9 and 11 ask you to):
+
+| File | What it is |
+|---|---|
+| \`index.html\` | Page structure |
+| \`css/style.css\` | All the styling. Colors are variables at the top |
+| \`js/syllabus.js\` | The course: weeks, topics, exercises, videos |
+| \`lessons/*.md\` | The written lessons, in Markdown |
+| \`js/markdown.js\` | A small hand-written Markdown → HTML converter |
+| \`js/app.js\` | Everything else: state, saving, pages, review, runners |
+| \`tools/build-lessons.js\` | Bundles the lessons into \`js/lessons.js\` |
+
+After editing a lesson, run \`node tools/build-lessons.js\`.
+
+## Putting it online yourself
+
+In your GitHub repository, go to **Settings → Pages → Deploy from a branch**, then choose the branch and \`/ (root)\`. In about a minute it's live at \`https://<you>.github.io/<repo>/\`.
+`;
+function renderGuide() {
+  $("#guideBody").innerHTML = renderMarkdown(GUIDE);
+}
+
+// ===================================================================
+// 9. Start
+// ===================================================================
 route();
+renderAll();

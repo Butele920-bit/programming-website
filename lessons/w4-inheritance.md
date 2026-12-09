@@ -60,7 +60,7 @@ Deep inheritance trees become hard to understand. Many experienced programmers p
 
 ## Dunder methods: plugging into Python
 
-```python
+```py
 from math import gcd
 
 class Fraction:

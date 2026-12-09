@@ -57,3 +57,18 @@ Each version adds at least 10 improvements over the previous one.
 10. **Markdown in log entries and notes** (bold, `code`, lists, code blocks).
 11. **Copy log as Markdown**, ready to commit to GitHub as a journal.
 12. **Accessibility**: a "Skip to content" link, and keyboard and screen-reader focus moves to the new page's heading after navigation.
+
+## Version 5: the complete course, a Python runner and the daily routine
+1. **The final 10 written lessons** for weeks 11–12: React, web security (OWASP), testing web apps (unit, integration, Playwright, CI), code review and reading AI-generated code, deployment, capstone planning, building, using AI responsibly, polishing (tests, security, Lighthouse) and shipping. **All 61 topics now have full lessons.**
+2. **Run Python in the page** (Pyodide, real CPython in WebAssembly), in a sandboxed worker with a 10-second limit, readable tracebacks and a helpful note when `input()` is used.
+3. **24 Python lesson examples are runnable.** Each was checked to run cleanly and print exactly what the lesson says. Every other Python example has **Try in Playground**.
+4. **The Playground runs Python or JavaScript**, with a separate saved draft for each.
+5. **Welcome card** on first visit: set your start date and daily hours, and learn how to skip topics.
+6. **Guide page** ("How to use this site"): the daily routine, skipping, the pages, your data, a code map, and how to deploy.
+7. **Study timer** on Today that survives reloads. **Log this time** fills in the log form, rounded to 15 minutes.
+8. **Week-complete celebration** and a **Next lesson →** button after marking a topic done.
+9. **Faster**: only the page you're viewing is re-rendered when something changes.
+10. **Versioned saved data**, with a `migrate()` step so progress from any earlier version (and imported backups) upgrades safely.
+11. **Phone menu** now wraps onto two lines, so every page is visible without sideways scrolling.
+12. **Lesson accuracy fixes**, found by running the code: bisection takes 25 steps (not ~30), a better hallucination example, and machine-dependent timing reworded.
+13. **README** rewritten with the project layout, lesson conventions and the live link.

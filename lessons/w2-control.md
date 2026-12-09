@@ -33,7 +33,7 @@ if not (0 <= x <= 100):   # Python allows chained comparisons
 
 ## while loops: repeat until a condition is false
 
-```python
+```py
 n = 10
 while n > 0:
     print(n)
@@ -53,7 +53,7 @@ while True:
 
 ## for loops: repeat for each item
 
-```python
+```py
 for letter in "code":
     print(letter)
 
@@ -71,7 +71,7 @@ for i in range(2, 11, 2):   # 2, 4, 6, 8, 10   (start, stop, step)
 
 ## Nested loops
 
-```python
+```py
 for row in range(1, 4):
     for col in range(1, 4):
         print(f"{row * col:3}", end="")

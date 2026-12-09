@@ -30,7 +30,9 @@
   <main id="main" tabindex="-1">
     <!-- TODAY -->
     <section id="view-home" class="view">
+      <div id="welcome"></div>
       <div id="hero" class="hero"></div>
+      <div id="timer" class="card timer"></div>
       <div class="stats" id="stats"></div>
       <div class="two-col">
         <div>
@@ -96,11 +98,15 @@
     <!-- PLAYGROUND -->
     <section id="view-play" class="view">
       <div class="page-head">
-        <h1>JavaScript playground</h1>
-        <p class="lead">Write JavaScript and run it instantly. <code>console.log</code> output appears below.
-          Code runs in a sandboxed worker, so there's no page access (no <code>document</code>), and it stops after 4 seconds.</p>
+        <h1>Playground</h1>
+        <p class="lead">Write Python or JavaScript and run it right here. Output appears below.
+          Code runs in a sandbox with no access to the page. Python downloads once (about 10 MB) the first time you run it.</p>
       </div>
       <div class="card">
+        <div class="lang-switch" role="group" aria-label="Language">
+          <button class="btn small" data-lang-pick="py">Python</button>
+          <button class="btn small ghost" data-lang-pick="js">JavaScript</button>
+        </div>
         <textarea id="playCode" class="code-input" rows="14" spellcheck="false" aria-label="JavaScript code"></textarea>
         <div class="btn-row" style="margin:.8rem 0 0">
           <button class="btn" id="playRun">Run (Ctrl+Enter)</button>
@@ -109,6 +115,11 @@
         </div>
         <pre id="playOut" class="run-out" aria-live="polite"></pre>
       </div>
+    </section>
+
+    <!-- GUIDE -->
+    <section id="view-guide" class="view">
+      <article class="reader"><div id="guideBody" class="lesson-body"></div></article>
     </section>
 
     <!-- DAILY LOG -->
@@ -144,7 +155,7 @@
 
     <!-- SETUP -->
     <section id="view-setup" class="view">
-      <div class="page-head"><h1>Setup</h1></div>
+      <div class="page-head"><h1>Setup</h1><p class="lead">New here? Read <a href="#guide">how to use this site</a>.</p></div>
       <div class="card form">
         <div class="row">
           <label>Start date of my 90 days <input type="date" id="startDate"></label>
@@ -169,7 +180,7 @@
 
   <div id="readbar" class="readbar" aria-hidden="true"></div>
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
-  <footer class="muted small">Plain HTML, CSS &amp; JavaScript, so you can read every line. Lessons are Markdown files in <code>lessons/</code>.</footer>
+  <footer class="muted small"><a href="#guide">How to use this site</a> · Plain HTML, CSS &amp; JavaScript, so you can read every line. Lessons are Markdown files in <code>lessons/</code>.</footer>
 
   <!-- Order matters: app.js uses SYLLABUS, LESSONS and renderMarkdown from the files above it. -->
   <script src="js/syllabus.js"></script>

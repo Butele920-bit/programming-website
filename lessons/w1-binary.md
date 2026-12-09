@@ -40,14 +40,14 @@ You'll see hex everywhere: colors (`#FF8800` is red=255, green=136, blue=0), mem
 
 Text is stored as numbers too, using an agreed table. **ASCII** (1960s) mapped 128 characters: `A` = 65, `a` = 97, `0` = 48, space = 32. Try it in Python:
 
-```python
+```py
 print(ord("A"))   # 65
 print(chr(97))    # a
 ```
 
 ASCII has no `é`, `中` or `😀`. **Unicode** gives every character in every language a number (a *code point*), and **UTF-8** is the most common way to store those numbers as bytes. It uses 1 byte for ASCII characters and up to 4 bytes for others:
 
-```python
+```py
 print("A".encode("utf-8"))   # b'A'                (1 byte)
 print("é".encode("utf-8"))   # b'\xc3\xa9'         (2 bytes)
 print("😀".encode("utf-8"))  # b'\xf0\x9f\x98\x80' (4 bytes)

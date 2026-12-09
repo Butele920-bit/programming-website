@@ -21,7 +21,7 @@ It is simple and correct, but it only works when the answer is in a small, finit
 
 √2 isn't a whole number, so step forward in tiny increments until you're *close enough*:
 
-```python
+```py
 def sqrt_approx(x, epsilon=0.01):
     step = epsilon ** 2
     guess, steps = 0.0, 0
@@ -39,7 +39,7 @@ print(sqrt_approx(25))   # about (4.999…, ~50,000 steps)
 
 If the answer lies between `low` and `high`, guess the **middle**. If the guess is too big, the answer is in the lower half. If it's too small, it's in the upper half. Each step **throws away half** of the remaining range.
 
-```python
+```py
 def sqrt_bisect(x, epsilon=1e-6):
     low, high = 0.0, max(1.0, x)      # max handles x < 1 (sqrt(0.25) = 0.5 > 0.25)
     guess = (low + high) / 2
@@ -53,10 +53,10 @@ def sqrt_bisect(x, epsilon=1e-6):
         steps += 1
     return guess, steps
 
-print(sqrt_bisect(25))   # (5.000000…, about 30 steps)
+print(sqrt_bisect(25))   # (5.0000000745…, 25 steps)
 ```
 
-That's about 30 steps instead of 50,000. Bisection needs about log₂(range / precision) steps, which grows very slowly. Doubling the range adds just **one** extra step. This is your first taste of **logarithmic** algorithms (week 6's binary search uses the same idea).
+That's 25 steps instead of about 50,000. Bisection needs about log₂(range / precision) steps, which grows very slowly. Doubling the range adds just **one** extra step. This is your first taste of **logarithmic** algorithms (week 6's binary search uses the same idea).
 
 :::warn
 Bisection only works when the problem has an **ordering**: you must be able to tell "too big" from "too small". The guessing game from the loops lesson is the same algorithm.
@@ -66,7 +66,7 @@ Bisection only works when the problem has an **ordering**: you must be able to t
 
 For finding a root of a polynomial *p*, Newton showed that if `guess` is close, then `guess - p(guess)/p'(guess)` is even closer. For √x, p(g) = g² − x and p'(g) = 2g:
 
-```python
+```py
 def sqrt_newton(x, epsilon=1e-6):
     guess = x / 2 if x > 1 else 1.0
     steps = 0
@@ -84,8 +84,8 @@ Newton's method roughly *doubles the number of correct digits* each step, so it 
 
 | Method | Steps for √25 (ε≈1e-6) | Requirements |
 |---|---|---|
-| Small-step approximation | ~millions (ε small) | None, but slow |
-| Bisection | ~30 | An ordering (too big / too small) |
+| Small-step approximation | ~50,000 (with ε = 0.01) | None, but slow |
+| Bisection | 25 | An ordering (too big / too small) |
 | Newton–Raphson | ~5 | A derivative and a good starting guess |
 
 The lesson goes beyond square roots: **the algorithm you choose matters far more than how fast your computer is.**

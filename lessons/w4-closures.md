@@ -73,7 +73,7 @@ funcs = [lambda i=i: i for i in range(3)]   # [0, 1, 2]
 
 A **decorator** takes a function and returns an enhanced version of it.
 
-```python
+```py
 import time
 from functools import wraps
 
@@ -90,7 +90,7 @@ def timer(func):
 def slow_sum(n):
     return sum(range(n))
 
-slow_sum(10_000_000)    # prints: slow_sum took 0.2…s
+slow_sum(10_000_000)    # prints something like: slow_sum took 0.15s
 ```
 
 `@timer` above `def slow_sum` is just shorthand for `slow_sum = timer(slow_sum)`.

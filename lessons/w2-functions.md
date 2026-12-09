@@ -18,7 +18,7 @@ result = area(3, 4)   # 12
 
 This difference confuses almost every beginner:
 
-```python
+```py
 def add_print(a, b):
     print(a + b)        # shows the value on screen, then returns None
 

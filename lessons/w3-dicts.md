@@ -2,7 +2,7 @@ A **dictionary** (`dict`) maps **keys** to **values**, like a real dictionary ma
 
 ## Dictionary basics
 
-```python
+```py
 ages = {"ana": 20, "ben": 25}
 ages["ana"]              # 20
 ages["cleo"] = 31        # add or update

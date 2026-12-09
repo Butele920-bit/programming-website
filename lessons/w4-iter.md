@@ -30,7 +30,7 @@ while True:
 
 ## Making your own iterable class
 
-```python
+```py
 class Countdown:
     def __init__(self, start):
         self.start = start
@@ -48,7 +48,7 @@ for x in Countdown(3):
 
 A function containing `yield` becomes a **generator function**. Calling it doesn't run the body. It returns a generator object. Each `next()` runs the body until the next `yield`, hands out that value, and **pauses**, keeping all its local variables intact.
 
-```python
+```py
 def squares(n):
     for i in range(n):
         print(f"(computing {i})")

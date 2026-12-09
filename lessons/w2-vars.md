@@ -5,7 +5,7 @@ Time to write real code. Install **Python 3** from python.org (on Windows, tick 
 1. **The REPL** (Read–Eval–Print Loop): type `python3` and you get a `>>>` prompt that runs each line immediately. Great for experiments.
 2. **A script**: save code in `hello.py` and run `python3 hello.py`. This is how you write real programs.
 
-```python
+```py
 # hello.py
 print("Hello, world!")
 ```
@@ -84,7 +84,7 @@ print(age + 1)                     # 21
 
 **f-strings** are the modern way to build text:
 
-```python
+```py
 hours = 2.456
 print(f"You studied {hours:.1f} hours")   # You studied 2.5 hours
 print(f"{'Name':<10}|{'Score':>6}")        # alignment: left 10 characters, right 6

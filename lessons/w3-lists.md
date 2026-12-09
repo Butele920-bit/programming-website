@@ -40,7 +40,7 @@ Use tuples for fixed groups of values (coordinates, RGB colors, return values) a
 
 ## The big idea: names point to objects
 
-```python
+```py
 a = [1, 2, 3]
 b = a            # b is NOT a copy. b and a are two names for the SAME list
 b.append(4)
@@ -78,7 +78,7 @@ These are **shallow** copies: a new outer list, but the *items* are shared. For 
 
 ## The famous grid bug
 
-```python
+```py
 grid = [[0] * 3] * 3
 grid[0][0] = 1
 print(grid)   # [[1, 0, 0], [1, 0, 0], [1, 0, 0]]   all three rows changed!
@@ -120,7 +120,7 @@ Read it as: *"give me `expression` for each `x` in `sequence` (if `condition`)"*
 
 ## Functions receive aliases too
 
-```python
+```py
 def add_item(lst):
     lst.append("new")     # mutates the caller's list!
 

@@ -48,7 +48,7 @@ Methods return **new** strings. `name.lower()` alone does nothing useful. You ne
 
 ## Looping over strings
 
-```python
+```py
 for ch in "hello":
     print(ch)
 
@@ -74,7 +74,7 @@ Why `% 26`? Letters are numbered 0–25 after subtracting `base`. Adding *k* mig
 
 ## Counting word frequency
 
-```python
+```py
 text = "the cat and the hat"
 counts = {}
 for word in text.lower().split():

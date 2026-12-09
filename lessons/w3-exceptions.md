@@ -14,7 +14,7 @@ open("nope.txt")  # FileNotFoundError
 
 ## try / except / else / finally
 
-```python
+```py
 try:
     f = open("scores.csv")
     data = f.read()
@@ -60,7 +60,7 @@ Raising at the point where something is wrong, with a clear message, is much bet
 
 ### Custom exception classes
 
-```python
+```py
 class InsufficientFunds(Exception):
     pass
 

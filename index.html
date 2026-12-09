@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>90-Day Code Journey</title>
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <header class="topbar">
+    <h1>90-Day Code Journey</h1>
+    <nav>
+      <button class="tab active" data-tab="dashboard">Dashboard</button>
+      <button class="tab" data-tab="syllabus">Syllabus</button>
+      <button class="tab" data-tab="log">Daily Log</button>
+      <button class="tab" data-tab="settings">Settings</button>
+    </nav>
+  </header>
+
+  <main>
+    <!-- DASHBOARD -->
+    <section id="dashboard" class="panel active">
+      <div class="stats" id="stats"></div>
+      <h2>Today's focus</h2>
+      <div id="today" class="card"></div>
+      <h2>Last 90 days</h2>
+      <p class="muted">Each square is one day. Darker means more hours studied.</p>
+      <div id="heatmap" class="heatmap"></div>
+      <h2>Progress by week</h2>
+      <div id="weekBars"></div>
+    </section>
+
+    <!-- SYLLABUS -->
+    <section id="syllabus" class="panel">
+      <div class="toolbar">
+        <label><input type="checkbox" id="hideFinished"> Hide completed and skipped topics</label>
+        <button id="expandAll" class="ghost">Expand all</button>
+        <button id="collapseAll" class="ghost">Collapse all</button>
+      </div>
+      <p class="muted">Already know a topic? Click <b>I know this</b> to skip it. If you know a whole week, click <b>Skip whole week</b>.
+        Skipped topics count toward your progress, and you can undo them at any time.</p>
+      <div id="weeks"></div>
+    </section>
+
+    <!-- DAILY LOG -->
+    <section id="log" class="panel">
+      <h2>Record today's progress</h2>
+      <form id="logForm" class="card form">
+        <div class="row">
+          <label>Date <input type="date" name="date" required></label>
+          <label>Hours studied <input type="number" name="hours" min="0" max="24" step="0.25" required></label>
+          <label>Topic
+            <select name="topic" id="topicSelect"></select>
+          </label>
+        </div>
+        <label>What did I learn / build?
+          <textarea name="learned" rows="3" required placeholder="Explain it as if you were teaching someone, because that's how you know you understand it."></textarea></label>
+        <label>What was hard / what confused me?
+          <textarea name="struggles" rows="2"></textarea></label>
+        <label>Link to code (GitHub commit, repo, gist)
+          <input type="url" name="link" placeholder="https://github.com/..."></label>
+        <button type="submit">Save entry</button>
+      </form>
+      <h2>History</h2>
+      <div id="entries"></div>
+    </section>
+
+    <!-- SETTINGS -->
+    <section id="settings" class="panel">
+      <div class="card form">
+        <label>Start date of my 90 days <input type="date" id="startDate"></label>
+        <label>Daily goal (hours) <input type="number" id="dailyGoal" min="0.5" max="16" step="0.5"></label>
+        <button id="saveSettings">Save settings</button>
+      </div>
+      <h2>Backup</h2>
+      <p class="muted">Your progress is stored only in this browser (localStorage). Export a backup regularly,
+        or commit the exported file to GitHub.</p>
+      <div class="card">
+        <button id="exportBtn">Export progress (JSON)</button>
+        <label class="filebtn">Import progress <input type="file" id="importFile" accept="application/json"></label>
+        <button id="resetBtn" class="danger">Reset everything</button>
+      </div>
+    </section>
+  </main>
+
+  <footer class="muted">Built with plain HTML, CSS and JavaScript, so you can read every line: index.html, css/style.css, js/syllabus.js, js/app.js</footer>
+
+  <!-- Order matters: app.js uses the SYLLABUS variable defined in syllabus.js -->
+  <script src="js/syllabus.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>

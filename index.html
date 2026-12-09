@@ -50,6 +50,10 @@
           Each topic has a written lesson to <b>read</b>, lecture videos to <b>watch</b>, and an exercise to <b>do</b>.
           Already know something? Mark it <b>I know this</b> to skip it.</p>
       </div>
+      <div class="search">
+        <input type="search" id="search" placeholder="Search all topics and lessons (press / )" aria-label="Search lessons">
+        <div id="results"></div>
+      </div>
       <div class="toolbar">
         <label class="check"><input type="checkbox" id="hideFinished"> Hide finished and skipped</label>
         <button id="expandAll" class="btn ghost">Expand all</button>
@@ -112,6 +116,7 @@
     </section>
   </main>
 
+  <div id="readbar" class="readbar" aria-hidden="true"></div>
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
   <footer class="muted small">Plain HTML, CSS &amp; JavaScript, so you can read every line. Lessons are Markdown files in <code>lessons/</code>.</footer>
 

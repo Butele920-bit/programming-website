@@ -23,13 +23,18 @@ function defaultState() {
     dailyGoal: 3,      // hours per day
     topics: {},        // { topicId: { status: "done" | "skipped" | "todo", notes, date } }
     log: [],           // [{ id, date, hours, topic, learned, struggles, link }]
+    prefs: { fontSize: 18, hideFinished: false },
+    lastLesson: null,  // the lesson you opened most recently (for "Continue reading")
+    tests: {},         // week placement tests: { weekNumber: { questionIndex: true/false } }
   };
 }
 
 function load() {
   try {
-    const saved = JSON.parse(localStorage.getItem(STORAGE_KEY));
-    return Object.assign(defaultState(), saved || {});
+    const saved = JSON.parse(localStorage.getItem(STORAGE_KEY)) || {};
+    const fresh = defaultState();
+    // Merge so that fields added in newer versions exist even in old saved data.
+    return { ...fresh, ...saved, prefs: { ...fresh.prefs, ...(saved.prefs || {}) } };
   } catch (err) {
     return defaultState();   // storage blocked or corrupted: start fresh
   }
@@ -101,6 +106,27 @@ function readingMinutes(id) {
   return Math.max(3, Math.round(LESSONS[id].split(/\s+/).length / 110));
 }
 
+// All "??? question" blocks of a lesson, as [{ q, a }] (used by week tests).
+function lessonQuestions(id) {
+  if (!hasLesson(id)) return [];
+  const out = [];
+  const lines = LESSONS[id].split("\n");
+  lines.forEach((line, i) => {
+    if (!line.startsWith("??? ")) return;
+    const answer = [];
+    for (let j = i + 1; j < lines.length && lines[j].trim() !== ""; j++) answer.push(lines[j]);
+    out.push({ q: line.slice(4), a: answer.join("\n") });
+  });
+  return out;
+}
+
+function weekQuestions(week) {
+  return WEEK_BY_NUM[week].topics.flatMap((t) => lessonQuestions(t.id).map((x) => ({ ...x, topic: t.id })));
+}
+
+// Inline-only Markdown (for short text such as questions): reuse the lesson renderer and strip the <p>.
+const md1 = (text) => renderMarkdown(text).replace(/^<p>|<\/p>$/g, "");
+
 function setTopic(id, changes) {
   state.topics[id] = { ...(state.topics[id] || {}), ...changes };
   save();
@@ -149,11 +175,14 @@ function renderHome() {
   const s = stats();
   const pct = Math.round((s.finished / s.total) * 100);
   const expected = Math.round((s.dayNumber / TOTAL_DAYS) * 100);
-  const next = ALL_TOPICS.find((t) => topicStatus(t.id) === "todo");
+  const last = TOPIC_BY_ID[state.lastLesson];
+  // Prefer the lesson you were reading (if unfinished); otherwise the first unfinished topic.
+  const next = (last && topicStatus(last.id) === "todo") ? last : ALL_TOPICS.find((t) => topicStatus(t.id) === "todo");
+  const resuming = next && next === last;
 
   $("#hero").innerHTML = next ? `
     <div>
-      <div class="eyebrow">Day ${s.dayNumber} of ${TOTAL_DAYS} · Week ${next.week}: ${esc(WEEK_BY_NUM[next.week].title)}</div>
+      <div class="eyebrow">Day ${s.dayNumber} of ${TOTAL_DAYS} · ${resuming ? "Continue reading" : "Up next"} · Week ${next.week}: ${esc(WEEK_BY_NUM[next.week].title)}</div>
       <h1>${esc(next.title)}</h1>
       <p class="what">${esc(next.what)}</p>
       <div class="btn-row">
@@ -179,7 +208,7 @@ function renderHome() {
     [`${pct}%`, `${s.finished} of ${s.total} topics · ${pace}`],
     [`${s.streak}`, s.streak === 1 ? "day streak" : "day streak"],
     [`${s.totalHours.toFixed(1)}h`, `studied · goal ${state.dailyGoal * TOTAL_DAYS}h`],
-    [`${state.log.length}`, "log entries"],
+    [`${ALL_TOPICS.filter((t) => state.topics[t.id]?.read).length}`, `lessons read · ${state.log.length} log entries`],
   ].map(([n, l]) => `<div class="stat"><div class="num">${n}</div><div class="label">${esc(l)}</div></div>`).join("");
 
   const hoursByDate = {};
@@ -224,7 +253,8 @@ function renderLearn() {
         <div>
           <h4><a href="#${t.id}">${esc(t.title)}</a></h4>
           <p>${esc(t.what)}</p>
-          <div class="small muted" style="margin-top:.3rem">${mins ? `${mins} min read` : "Lesson coming soon"} ${statusChip(st)}</div>
+          <div class="small muted" style="margin-top:.3rem">${mins ? `${mins} min read` : "Lesson coming soon"}
+            ${state.topics[t.id]?.read ? `<span class="chip accent">Read</span>` : ""} ${statusChip(st)}</div>
         </div>
         <div class="actions">
           <a class="btn small ghost" href="#${t.id}">${mins ? "Read" : "Open"}</a>
@@ -248,14 +278,48 @@ function renderLearn() {
           <div><b>Goal.</b> ${esc(w.goal)}</div>
           <div><b>Watch</b><ul>${videos}</ul></div>
         </div>
-        <button class="btn small ghost" data-action="${allSkipped ? "unskipWeek" : "skipWeek"}" data-week="${w.week}">
-          ${allSkipped ? "Un-skip this week" : "I know this whole week, skip it"}</button>
+        <div class="btn-row">
+          <button class="btn small ghost" data-action="${allSkipped ? "unskipWeek" : "skipWeek"}" data-week="${w.week}">
+            ${allSkipped ? "Un-skip this week" : "I know this whole week, skip it"}</button>
+          ${weekQuestions(w.week).length ? `<button class="btn small ghost" data-action="testWeek" data-week="${w.week}">Test out of this week</button>` : ""}
+        </div>
+        <div class="test-area" id="test-${w.week}">${testOpen.has(w.week) ? renderTest(w.week) : ""}</div>
         ${topics}
         <div class="project"><b>Week project:</b> ${esc(w.project)}</div>
       </div>
     </details>`;
   }).join("");
-  $("#weeks").classList.toggle("hide-finished", $("#hideFinished").checked);
+  $("#hideFinished").checked = state.prefs.hideFinished;
+  $("#weeks").classList.toggle("hide-finished", state.prefs.hideFinished);
+}
+
+// ---- Week placement test: answer the week's check-yourself questions honestly. ----
+const testOpen = new Set();
+
+function renderTest(week) {
+  const qs = weekQuestions(week);
+  const marks = state.tests[week] || {};
+  const answered = Object.keys(marks).length;
+  const right = Object.values(marks).filter(Boolean).length;
+  const pct = answered ? Math.round((right / qs.length) * 100) : 0;
+  const finished = answered === qs.length;
+  return `<div class="card test">
+    <div class="panel-title">Placement test: week ${week}</div>
+    <p class="small muted">Answer each question in your head (or on paper), reveal the answer, and be honest.
+      Score 80% or more and you can skip the whole week.</p>
+    ${qs.map((x, i) => `<div class="tq ${marks[i] === true ? "right" : marks[i] === false ? "wrong" : ""}">
+      <details><summary>${i + 1}. ${md1(x.q)}</summary><div class="ans">${renderMarkdown(x.a)}</div></details>
+      <div class="btn-row">
+        <button class="btn small ghost" data-action="mark" data-week="${week}" data-q="${i}" data-ok="1">I got it right</button>
+        <button class="btn small ghost" data-action="mark" data-week="${week}" data-q="${i}" data-ok="0">I missed it</button>
+      </div></div>`).join("")}
+    <div class="test-result">
+      <b>${right} / ${qs.length} correct${finished ? ` · ${pct}%` : ` · ${qs.length - answered} left`}</b>
+      ${finished && pct >= 80 ? `<button class="btn small" data-action="skipWeek" data-week="${week}">Passed. Skip this week</button>` : ""}
+      ${finished && pct < 80 ? `<span class="muted small">Below 80%. Study this week; the lessons will be quick for you.</span>` : ""}
+      <button class="btn small ghost" data-action="resetTest" data-week="${week}">Start over</button>
+    </div>
+  </div>`;
 }
 
 function renderLesson(id) {
@@ -268,7 +332,7 @@ function renderLesson(id) {
   const mins = readingMinutes(id);
 
   const body = hasLesson(id)
-    ? `<div class="lesson-body">${renderMarkdown(LESSONS[id])}</div>`
+    ? `<div class="lesson-body" style="font-size:${state.prefs.fontSize}px">${renderMarkdown(LESSONS[id])}</div>`
     : `<div class="pending"><p class="lead">${esc(t.what)}</p>
        <p class="muted">The full written lesson for this topic is coming in a later version.
        Until then, use the videos and reading links below.</p></div>`;
@@ -281,8 +345,14 @@ function renderLesson(id) {
     <div class="lesson-meta">
       ${mins ? `<span class="chip accent">${mins} min read</span>` : ""}
       ${statusChip(st)}
+      ${state.topics[id]?.read ? `<span class="chip accent">Read</span>` : ""}
       <span class="chip">Based on ${esc(w.basedOn)}</span>
+      <span class="sizer" role="group" aria-label="Text size">
+        <button class="btn small ghost" data-action="font" data-d="-1" aria-label="Smaller text">A−</button>
+        <button class="btn small ghost" data-action="font" data-d="1" aria-label="Larger text">A+</button>
+      </span>
     </div>
+    <div id="toc"></div>
     ${body}
     <div class="card exercise">
       <div class="panel-title">Exercise: do it yourself</div>
@@ -307,6 +377,11 @@ function renderLesson(id) {
       ${next ? `<a class="next" href="#${next.id}"><div class="dir">Next →</div>${esc(next.title)}</a>` : ""}
     </nav>`;
 
+  // "On this page": buttons that scroll to each section (not #links, which would change the page).
+  const heads = $$("#lesson .lesson-body h2");
+  $("#toc").innerHTML = heads.length > 2 ? `<details class="toc card" open><summary>On this page</summary><ol>${
+    heads.map((h) => `<li><button type="button" data-goto="${h.id}">${esc(h.textContent)}</button></li>`).join("")}</ol></details>` : "";
+
   // A "Copy" button on every code block.
   $$("#lesson pre").forEach((pre) => {
     const b = document.createElement("button");
@@ -330,6 +405,7 @@ function renderLog() {
       <header>
         <span class="when">${esc(e.date)} · Day ${daysBetween(state.startDate, e.date) + 1}</span>
         <span><span class="chip accent">${esc(e.hours)}h</span>
+        <button class="btn small ghost" data-action="editEntry" data-id="${esc(e.id)}">Edit</button>
         <button class="btn small ghost" data-action="deleteEntry" data-id="${esc(e.id)}">Delete</button></span>
       </header>
       ${t ? `<div class="small"><a href="#${t.id}">Week ${t.week}: ${esc(t.title)}</a></div>` : ""}
@@ -357,6 +433,7 @@ function route() {
   if (TOPIC_BY_ID[hash]) {
     currentView = "lesson";
     currentTopic = hash;
+    if (state.lastLesson !== hash) { state.lastLesson = hash; save(); renderHome(); }
     renderLesson(hash);
   } else {
     currentView = ["home", "learn", "log", "setup"].includes(hash) ? hash : "home";
@@ -389,6 +466,9 @@ document.addEventListener("click", async (ev) => {
     return;
   }
 
+  const goto = ev.target.closest("[data-goto]");
+  if (goto) { document.getElementById(goto.dataset.goto)?.scrollIntoView({ behavior: "smooth" }); return; }
+
   const btn = ev.target.closest("[data-action]");
   if (!btn) return;
   const { action, id } = btn.dataset;
@@ -401,6 +481,23 @@ document.addEventListener("click", async (ev) => {
     WEEK_BY_NUM[btn.dataset.week].topics.forEach((t) => (state.topics[t.id] = { ...(state.topics[t.id] || {}), status }));
     save(); renderAll();
   }
+  if (action === "font") {
+    state.prefs.fontSize = Math.min(24, Math.max(15, state.prefs.fontSize + Number(btn.dataset.d)));
+    save();
+    $("#lesson .lesson-body") && ($("#lesson .lesson-body").style.fontSize = state.prefs.fontSize + "px");
+  }
+  if (action === "testWeek") {
+    const wk = Number(btn.dataset.week);
+    testOpen.has(wk) ? testOpen.delete(wk) : testOpen.add(wk);
+    renderLearn();
+  }
+  if (action === "mark") {
+    const wk = btn.dataset.week;
+    state.tests[wk] = { ...(state.tests[wk] || {}), [btn.dataset.q]: btn.dataset.ok === "1" };
+    save(); renderLearn();
+  }
+  if (action === "resetTest") { delete state.tests[btn.dataset.week]; save(); renderLearn(); }
+  if (action === "editEntry") startEdit(id);
   if (action === "deleteEntry" && confirmClick(btn, "Click again to delete")) {
     state.log = state.log.filter((e) => e.id !== id);
     save(); renderAll();
@@ -421,21 +518,94 @@ document.addEventListener("input", (ev) => {
   save();
 });
 
-$("#hideFinished").addEventListener("change", renderLearn);
+$("#hideFinished").addEventListener("change", (ev) => {
+  state.prefs.hideFinished = ev.target.checked;
+  save(); renderLearn();
+});
+
+// ---- Search: topic titles, descriptions and full lesson text ----
+function snippet(text, q) {
+  const i = text.toLowerCase().indexOf(q);
+  if (i < 0) return "";
+  const start = Math.max(0, i - 60);
+  const raw = text.slice(start, i + q.length + 80).replace(/[#*`|>:?]/g, "").replace(/\s+/g, " ");
+  return (start ? "…" : "") + esc(raw).replace(new RegExp(q.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "ig"), (m) => `<mark>${m}</mark>`) + "…";
+}
+
+$("#search").addEventListener("input", (ev) => {
+  const q = ev.target.value.trim().toLowerCase();
+  if (q.length < 2) { $("#results").innerHTML = ""; return; }
+  const hits = ALL_TOPICS.map((t) => {
+    const inTitle = (t.title + " " + t.what).toLowerCase().includes(q);
+    const lesson = hasLesson(t.id) ? LESSONS[t.id] : "";
+    const inLesson = lesson.toLowerCase().includes(q);
+    return (inTitle || inLesson) ? { t, score: inTitle ? 2 : 1, snip: inLesson ? snippet(lesson, q) : esc(t.what) } : null;
+  }).filter(Boolean).sort((a, b) => b.score - a.score).slice(0, 12);
+  $("#results").innerHTML = hits.length
+    ? `<div class="card results">${hits.map((h) => `<a href="#${h.t.id}"><b>${esc(h.t.title)}</b>
+        <span class="chip">Week ${h.t.week}</span><div class="small muted">${h.snip}</div></a>`).join("")}</div>`
+    : `<p class="muted">Nothing found for "${esc(q)}".</p>`;
+});
+
+// ---- Keyboard shortcuts: "/" search, ← → previous/next lesson ----
+document.addEventListener("keydown", (ev) => {
+  if (/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName) || ev.metaKey || ev.ctrlKey || ev.altKey) return;
+  if (ev.key === "/") { ev.preventDefault(); location.hash = "learn"; setTimeout(() => $("#search").focus(), 0); }
+  if (currentView === "lesson" && (ev.key === "ArrowLeft" || ev.key === "ArrowRight")) {
+    const idx = ALL_TOPICS.findIndex((t) => t.id === currentTopic);
+    const target = ALL_TOPICS[idx + (ev.key === "ArrowRight" ? 1 : -1)];
+    if (target) location.hash = target.id;
+  }
+});
+
+// ---- Reading progress bar, and marking a lesson as "read" once you reach its end ----
+window.addEventListener("scroll", () => {
+  const bar = $("#readbar");
+  if (currentView !== "lesson") { bar.style.width = "0"; return; }
+  const max = document.documentElement.scrollHeight - innerHeight;
+  const pct = max > 0 ? Math.min(1, scrollY / max) : 1;
+  bar.style.width = pct * 100 + "%";
+  const qs = $("#lesson #check-yourself");
+  const reachedEnd = qs ? qs.getBoundingClientRect().top < innerHeight : pct > 0.9;
+  if (reachedEnd && hasLesson(currentTopic) && !state.topics[currentTopic]?.read) {
+    state.topics[currentTopic] = { ...(state.topics[currentTopic] || {}), read: true };
+    save(); renderHome(); renderLearn();
+    notify("Lesson read. Now try the exercise!");
+  }
+}, { passive: true });
 $("#expandAll").addEventListener("click", () => { SYLLABUS.forEach((w) => openWeeks.add(w.week)); renderLearn(); });
 $("#collapseAll").addEventListener("click", () => { openWeeks.clear(); renderLearn(); });
 
 const form = $("#logForm");
 form.date.value = todayISO();
+let editingId = null;          // set while editing an existing entry
+
+function startEdit(id) {
+  const e = state.log.find((x) => x.id === id);
+  if (!e) return;
+  editingId = id;
+  for (const k of ["date", "hours", "topic", "learned", "struggles", "link"]) form[k].value = e[k] ?? "";
+  form.querySelector("button[type=submit]").textContent = "Update entry";
+  form.scrollIntoView({ behavior: "smooth" });
+}
+
 form.addEventListener("submit", (ev) => {
   ev.preventDefault();                       // stop the browser from reloading the page
   const data = Object.fromEntries(new FormData(form));
-  state.log.push({ id: String(Date.now()) + Math.random().toString(16).slice(2, 6), ...data, hours: Number(data.hours) });
+  data.hours = Number(data.hours);
+  if (editingId) {
+    state.log = state.log.map((e) => (e.id === editingId ? { ...e, ...data } : e));
+    editingId = null;
+    form.querySelector("button[type=submit]").textContent = "Save entry";
+    notify("Entry updated.");
+  } else {
+    state.log.push({ id: String(Date.now()) + Math.random().toString(16).slice(2, 6), ...data });
+    notify("Entry saved. Keep the streak going!");
+  }
   save();
   form.reset();
   form.date.value = todayISO();
   renderAll();
-  notify("Entry saved. Keep the streak going!");
 });
 
 $("#saveSettings").addEventListener("click", () => {

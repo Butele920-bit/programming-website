@@ -236,3 +236,34 @@ details.qa > div { padding: 0 1rem .6rem; border-top: 1px dashed var(--line); }
   .pager { grid-template-columns: minmax(0, 1fr); }
   .pager .next { grid-column: 1; }
 }
+
+/* ---------- Version 2 additions ---------- */
+.search { margin-bottom: 1rem; }
+.search input { font-size: 17px; padding: .8rem 1rem; border-radius: 12px; background: var(--surface); }
+.results { padding: .4rem; margin-top: .5rem; }
+.results a { display: block; padding: .7rem .8rem; border-radius: 8px; text-decoration: none; color: var(--ink); }
+.results a:hover { background: var(--sunk); }
+.results .chip { margin-left: .4rem; }
+mark { background: #f7d9c9; color: inherit; border-radius: 3px; padding: 0 .1em; }
+
+.test { margin-top: 1rem; background: var(--bg); }
+.tq { border-top: 1px solid var(--line); padding: .6rem 0; }
+.tq summary { cursor: pointer; font-weight: 500; }
+.tq .ans { background: var(--surface); border: 1px dashed var(--line); border-radius: 8px; padding: .2rem .8rem; margin: .5rem 0; }
+.tq .btn-row { margin: .4rem 0 0; }
+.tq.right summary::after { content: "  ✓ right"; color: var(--done); font-weight: 600; }
+.tq.wrong summary::after { content: "  ✗ missed"; color: var(--danger); font-weight: 600; }
+.test-result { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem; border-top: 1px solid var(--line); padding-top: .8rem; }
+
+.toc { padding: .7rem 1rem; margin: 0 0 1.5rem; }
+.toc summary { cursor: pointer; font-weight: 600; font-size: 15px; }
+.toc ol { margin: .5rem 0 0; padding-left: 1.3rem; columns: 2; column-gap: 2rem; }
+.toc li { break-inside: avoid; }
+.toc button { background: none; border: 0; padding: .25rem 0; font: 15px var(--sans); color: var(--accent); cursor: pointer; text-align: left; }
+.toc button:hover { text-decoration: underline; }
+.sizer { display: inline-flex; gap: .3rem; margin-left: auto; }
+
+.readbar { position: fixed; top: 0; left: 0; height: 3px; width: 0; background: var(--accent); z-index: 30; transition: width .1s linear; }
+@media (max-width: 600px) { .toc ol { columns: 1; } .sizer { margin-left: 0; } }
+/* Show code exactly as typed: no "<=" → "≤" font ligatures (beginners must see the real characters). */
+code, pre, kbd { font-variant-ligatures: none; font-feature-settings: "liga" 0, "calt" 0; }

@@ -30,3 +30,16 @@ Each version adds at least 10 improvements over the previous one.
 11. **"Hide finished" setting** is now remembered.
 12. **Code shows real characters**: turned off font ligatures that displayed `<=` as `≤`.
 13. Older saved progress loads safely into the new data format (new fields are merged in).
+
+## Version 3: algorithms and web lessons, spaced repetition, progress insights
+1. **15 new written lessons** for weeks 6–8: Big-O analysis, binary search and invariants, four sorting algorithms, linked lists, stacks and queues, hash tables, BSTs and traversals, heaps, BFS and DFS, Dijkstra, dynamic programming, HTTP and the internet, semantic HTML and forms, the CSS cascade and box model, Flexbox, Grid and responsive design, accessibility and DevTools.
+2. **Review tab with spaced repetition**: questions from lessons you've read come back after 1, 3, 7, 14, 30 and 60 days. Missed cards return tomorrow. The tab shows how many cards are due.
+3. **Hours-per-week chart** on Today, with your weekly goal line.
+4. **"This week" summary**: hours against the goal, days logged, topics finished and review cards due.
+5. **Projected finish date** based on your actual pace.
+6. **Search and a week filter** for the daily log.
+7. **Bookmarks**: star lessons, which then appear at the top of Learn.
+8. **"I finished this exercise"** checkbox on every lesson, shown as a chip in Learn.
+9. **Week project checkboxes**, so you can track the 12 big projects.
+10. **Difficulty level labels** for each week (Foundation, Core, Advanced, Applied, Professional, Capstone).
+11. **Print-friendly lessons**: a Print button and a clean print layout with every answer shown.

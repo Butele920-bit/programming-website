@@ -12,6 +12,10 @@
  *
  * Every topic `id` must be unique — progress is saved under that id.
  */
+// Difficulty level of each week (shown as a label in Learn).
+const LEVELS = { 1: "Foundation", 2: "Foundation", 3: "Foundation", 4: "Core", 5: "Core", 6: "Core", 7: "Advanced",
+  8: "Applied", 9: "Applied", 10: "Applied", 11: "Professional", 12: "Capstone" };
+
 const SYLLABUS = [
   {
     week: 1,

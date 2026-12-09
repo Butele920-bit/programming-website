@@ -19,6 +19,7 @@
     <nav class="nav">
       <a href="#home" data-nav="home">Today</a>
       <a href="#learn" data-nav="learn">Learn</a>
+      <a href="#review" data-nav="review">Review <span id="dueCount" class="count"></span></a>
       <a href="#log" data-nav="log">Daily log</a>
       <a href="#setup" data-nav="setup">Setup</a>
     </nav>
@@ -29,6 +30,16 @@
     <section id="view-home" class="view">
       <div id="hero" class="hero"></div>
       <div class="stats" id="stats"></div>
+      <div class="two-col">
+        <div>
+          <h2>This week</h2>
+          <div id="thisWeek" class="card"></div>
+        </div>
+        <div>
+          <h2>Hours per week</h2>
+          <div id="weekHours" class="hours-chart" aria-label="Hours studied per plan week"></div>
+        </div>
+      </div>
       <div class="two-col">
         <div>
           <h2>Last 90 days</h2>
@@ -59,7 +70,18 @@
         <button id="expandAll" class="btn ghost">Expand all</button>
         <button id="collapseAll" class="btn ghost">Collapse all</button>
       </div>
+      <div id="bookmarks"></div>
       <div id="weeks"></div>
+    </section>
+
+    <!-- REVIEW (spaced repetition) -->
+    <section id="view-review" class="view">
+      <div class="page-head">
+        <h1>Review</h1>
+        <p class="lead">Spaced repetition: questions from lessons you've read come back just before you'd forget them.
+          Get one right and it returns later (1, 3, 7, 14, then 30 days). Miss it and you'll see it again tomorrow.</p>
+      </div>
+      <div id="reviewBox"></div>
     </section>
 
     <!-- LESSON reader -->
@@ -88,6 +110,10 @@
         <button type="submit" class="btn">Save entry</button>
       </form>
       <h2>History</h2>
+      <div class="toolbar">
+        <input type="search" id="logSearch" placeholder="Search your log…" aria-label="Search log" style="max-width:320px;margin:0">
+        <select id="logWeek" aria-label="Filter by week" style="max-width:200px;margin:0"></select>
+      </div>
       <div id="entries"></div>
     </section>
 

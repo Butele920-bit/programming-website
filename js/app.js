@@ -1,25 +1,27 @@
 /*
- * app.js — all the behavior of the site.
+ * app.js: all the behavior of the site.
  *
  * How it works (read this first!):
  *  1. All your data lives in one object called `state`.
- *  2. `state` is saved to the browser's localStorage after every change (save()).
- *  3. render() redraws the screen from `state`. We never edit the page
- *     piece by piece. We change `state`, then call render(). This is the
- *     same idea that React is built on (you will learn it in week 11).
+ *  2. `state` is saved to localStorage after every change (save()).
+ *  3. render functions redraw the screen FROM state. We change state, then re-render.
+ *     (React, which you'll learn in week 11, is built on this same idea.)
+ *  4. The part of the URL after "#" decides which page is shown (route()).
+ *     #home, #learn, #log, #setup, or a topic id such as #w1-binary to read a lesson.
  */
 
-// ---------- 1. State & storage ----------
+// ===================================================================
+// 1. State and storage
+// ===================================================================
 
-const STORAGE_KEY = "codeJourney.v1";
+const STORAGE_KEY = "codeJourney.v1";   // keep this key so old progress still loads
 const TOTAL_DAYS = 90;
 
-// What a brand-new user starts with.
 function defaultState() {
   return {
     startDate: todayISO(),
-    dailyGoal: 3,      // hours per day. A tough plan needs real hours.
-    topics: {},        // { topicId: { status: "done" | "skipped", notes: "..." } }
+    dailyGoal: 3,      // hours per day
+    topics: {},        // { topicId: { status: "done" | "skipped" | "todo", notes, date } }
     log: [],           // [{ id, date, hours, topic, learned, struggles, link }]
   };
 }
@@ -27,11 +29,9 @@ function defaultState() {
 function load() {
   try {
     const saved = JSON.parse(localStorage.getItem(STORAGE_KEY));
-    // Merge with defaults so new fields added later still exist.
     return Object.assign(defaultState(), saved || {});
   } catch (err) {
-    console.error("Could not read saved data, starting fresh.", err);
-    return defaultState();
+    return defaultState();   // storage blocked or corrupted: start fresh
   }
 }
 
@@ -39,12 +39,36 @@ function save() {
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
   } catch (err) {
-    notify("Could not save in this browser. Use Settings → Backup to keep a copy.");
+    notify("Could not save in this browser. Use Setup → Backup to keep a copy.");
   }
 }
 
-// Show a short message at the bottom of the screen.
-// (We don't use pop-up alerts because some embedded viewers block them.)
+let state = load();
+
+// ===================================================================
+// 2. Helpers
+// ===================================================================
+
+const $ = (sel) => document.querySelector(sel);
+const $$ = (sel) => [...document.querySelectorAll(sel)];
+
+// "YYYY-MM-DD" in LOCAL time. (toISOString() would use UTC and could give yesterday's date.)
+function todayISO(d = new Date()) {
+  const pad = (n) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
+
+function daysBetween(a, b) {
+  return Math.round((new Date(b + "T00:00") - new Date(a + "T00:00")) / 86400000);
+}
+
+// Escape user text before inserting it into HTML. Prevents XSS (week 11!).
+function esc(str) {
+  return String(str ?? "").replace(/[&<>"']/g, (c) =>
+    ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+}
+
+// A short message at the bottom of the screen (embedded viewers may block alert()).
 function notify(msg) {
   const el = $("#toast");
   el.textContent = msg;
@@ -53,8 +77,7 @@ function notify(msg) {
   notify.timer = setTimeout(() => el.classList.remove("show"), 3000);
 }
 
-// Ask "are you sure?" without a pop-up: the first click arms the button,
-// and a second click within 4 seconds returns true.
+// "Are you sure?" without a pop-up: the first click arms the button, and a second click confirms.
 function confirmClick(btn, question) {
   if (btn.dataset.armed) return true;
   btn.dataset.armed = "1";
@@ -64,235 +87,333 @@ function confirmClick(btn, question) {
   return false;
 }
 
-let state = load();
-
-// ---------- 2. Small helpers ----------
-
-// The date in "YYYY-MM-DD" format, using LOCAL time (not UTC).
-function todayISO(d = new Date()) {
-  const pad = (n) => String(n).padStart(2, "0");
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-}
-
-// Whole days between two "YYYY-MM-DD" strings.
-function daysBetween(a, b) {
-  const ms = new Date(b + "T00:00") - new Date(a + "T00:00");
-  return Math.round(ms / 86400000);
-}
-
-// Escape user text before putting it in HTML. Without this, typing
-// <script> in your log would run as code (an XSS bug, see week 11!).
-function esc(str) {
-  return String(str ?? "").replace(/[&<>"']/g, (c) =>
-    ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-}
-
-const $ = (sel) => document.querySelector(sel);
-
-// Every topic as a flat list, with its week number attached.
+// Flat list of every topic, with its week attached, plus a lookup table by id.
 const ALL_TOPICS = SYLLABUS.flatMap((w) => w.topics.map((t) => ({ ...t, week: w.week })));
+const TOPIC_BY_ID = Object.fromEntries(ALL_TOPICS.map((t) => [t.id, t]));
+const WEEK_BY_NUM = Object.fromEntries(SYLLABUS.map((w) => [w.week, w]));
 
-function topicStatus(id) {
-  return state.topics[id]?.status || "todo";
+const topicStatus = (id) => state.topics[id]?.status || "todo";
+const hasLesson = (id) => typeof LESSONS !== "undefined" && !!LESSONS[id];
+
+// Reading time: lessons mix prose with code you must study, so assume about 110 words per minute.
+function readingMinutes(id) {
+  if (!hasLesson(id)) return 0;
+  return Math.max(3, Math.round(LESSONS[id].split(/\s+/).length / 110));
 }
 
 function setTopic(id, changes) {
   state.topics[id] = { ...(state.topics[id] || {}), ...changes };
   save();
-  render();
+  renderAll();
 }
 
-// ---------- 3. Calculations ----------
+function statusChip(st) {
+  if (st === "done") return `<span class="chip done">Done</span>`;
+  if (st === "skipped") return `<span class="chip skipped">Skipped: I know it</span>`;
+  return "";
+}
+
+// ===================================================================
+// 3. Calculations
+// ===================================================================
 
 function stats() {
   const finished = ALL_TOPICS.filter((t) => topicStatus(t.id) !== "todo").length;
   const totalHours = state.log.reduce((sum, e) => sum + Number(e.hours || 0), 0);
   const dayNumber = Math.min(TOTAL_DAYS, Math.max(1, daysBetween(state.startDate, todayISO()) + 1));
 
-  // Streak: count back from today (or yesterday, if you haven't logged yet today).
+  // Streak: consecutive days with a log entry, ending today (or yesterday if today isn't logged yet).
   const logged = new Set(state.log.map((e) => e.date));
   let streak = 0;
   const d = new Date();
   if (!logged.has(todayISO(d))) d.setDate(d.getDate() - 1);
-  while (logged.has(todayISO(d))) {
-    streak++;
-    d.setDate(d.getDate() - 1);
-  }
+  while (logged.has(todayISO(d))) { streak++; d.setDate(d.getDate() - 1); }
 
-  // Which week the calendar says you should be on (1–12).
   const scheduledWeek = Math.min(12, Math.ceil(dayNumber / 7.5));
   return { finished, total: ALL_TOPICS.length, totalHours, dayNumber, streak, scheduledWeek };
 }
 
-// ---------- 4. Rendering ----------
+// ===================================================================
+// 4. Rendering
+// ===================================================================
 
-function render() {
-  renderDashboard();
-  renderSyllabus();
+function renderAll() {
+  renderHome();
+  renderLearn();
   renderLog();
-  renderSettings();
+  renderSetup();
+  if (currentView === "lesson") renderLesson(currentTopic);
 }
 
-function renderDashboard() {
+function renderHome() {
   const s = stats();
   const pct = Math.round((s.finished / s.total) * 100);
-  const expectedPct = Math.round((s.dayNumber / TOTAL_DAYS) * 100);
-  const pace = pct >= expectedPct ? "On track" : `Behind (${expectedPct}% expected)`;
-
-  $("#stats").innerHTML = [
-    [`Day ${s.dayNumber}`, `of ${TOTAL_DAYS}`],
-    [`${pct}%`, `${s.finished}/${s.total} topics · ${pace}`],
-    [`${s.streak}`, "day streak"],
-    [`${s.totalHours.toFixed(1)}h`, `studied (goal ${state.dailyGoal * TOTAL_DAYS}h)`],
-  ].map(([num, label]) => `<div class="stat"><div class="num">${num}</div><div class="label">${esc(label)}</div></div>`).join("");
-
-  // Today's focus = the first topic you haven't finished or skipped.
+  const expected = Math.round((s.dayNumber / TOTAL_DAYS) * 100);
   const next = ALL_TOPICS.find((t) => topicStatus(t.id) === "todo");
-  $("#today").innerHTML = next
-    ? `<div class="muted">Week ${next.week} · on the calendar you should be in week ${s.scheduledWeek}</div>
-       <h3>${esc(next.title)}</h3>
-       <p>${esc(next.what)}</p>
-       <div class="exercise"><b>Exercise:</b> ${esc(next.exercise)}</div>`
-    : "<h3>You finished the whole syllabus. Ship your capstone!</h3>";
 
-  // Heatmap: one cell per day of the 90-day plan.
+  $("#hero").innerHTML = next ? `
+    <div>
+      <div class="eyebrow">Day ${s.dayNumber} of ${TOTAL_DAYS} · Week ${next.week}: ${esc(WEEK_BY_NUM[next.week].title)}</div>
+      <h1>${esc(next.title)}</h1>
+      <p class="what">${esc(next.what)}</p>
+      <div class="btn-row">
+        <a class="btn" href="#${next.id}">${hasLesson(next.id) ? `Read the lesson · ${readingMinutes(next.id)} min` : "Open topic"}</a>
+        <button class="btn ghost" data-action="skip" data-id="${next.id}">I already know this</button>
+      </div>
+    </div>
+    <div class="side">
+      <b>Today's plan</b>
+      <ol>
+        <li>Read the lesson and answer its check-yourself questions.</li>
+        <li>Watch the week's lecture video if anything is unclear.</li>
+        <li>Do the exercise, typing the code yourself.</li>
+        <li>Commit your code to GitHub.</li>
+        <li>Write today's entry in the <a href="#log">daily log</a>.</li>
+      </ol>
+    </div>`
+    : `<div><div class="eyebrow">All topics finished</div><h1>Ship your capstone.</h1>
+       <p class="what">You've completed or skipped every topic. Finish your own website and write a retrospective in the log.</p></div>`;
+
+  const pace = pct >= expected ? "on track" : `${expected}% expected by today`;
+  $("#stats").innerHTML = [
+    [`${pct}%`, `${s.finished} of ${s.total} topics · ${pace}`],
+    [`${s.streak}`, s.streak === 1 ? "day streak" : "day streak"],
+    [`${s.totalHours.toFixed(1)}h`, `studied · goal ${state.dailyGoal * TOTAL_DAYS}h`],
+    [`${state.log.length}`, "log entries"],
+  ].map(([n, l]) => `<div class="stat"><div class="num">${n}</div><div class="label">${esc(l)}</div></div>`).join("");
+
   const hoursByDate = {};
   state.log.forEach((e) => (hoursByDate[e.date] = (hoursByDate[e.date] || 0) + Number(e.hours)));
-  const cells = [];
+  const today = todayISO();
+  let cells = "";
   for (let i = 0; i < TOTAL_DAYS; i++) {
     const d = new Date(state.startDate + "T00:00");
     d.setDate(d.getDate() + i);
     const iso = todayISO(d);
     const h = hoursByDate[iso] || 0;
-    const goal = state.dailyGoal;
-    const level = h === 0 ? "" : h < goal / 2 ? "l1" : h < goal ? "l2" : "l3";
-    const future = iso > todayISO() ? "future" : "";
-    cells.push(`<div class="${level} ${future}" title="Day ${i + 1} · ${iso} · ${h}h"></div>`);
+    const g = state.dailyGoal;
+    const level = h === 0 ? "" : h < g / 2 ? "l1" : h < g ? "l2" : "l3";
+    const extra = iso === today ? "today" : iso > today ? "future" : "";
+    cells += `<div class="${level} ${extra}" title="Day ${i + 1} · ${iso} · ${h}h"></div>`;
   }
-  $("#heatmap").innerHTML = cells.join("");
+  $("#heatmap").innerHTML = cells;
 
   $("#weekBars").innerHTML = SYLLABUS.map((w) => {
     const done = w.topics.filter((t) => topicStatus(t.id) !== "todo").length;
     const p = Math.round((done / w.topics.length) * 100);
-    return `<div class="bar-row"><span>Week ${w.week}</span><div class="bar"><div style="width:${p}%"></div></div><span>${p}%</span></div>`;
+    return `<div class="bar-row"><a href="#learn" data-open-week="${w.week}">Week ${w.week}</a>
+      <div class="bar"><div style="width:${p}%"></div></div><span>${p}%</span></div>`;
   }).join("");
 }
 
-// Remember which weeks are open so re-rendering doesn't collapse them.
 const openWeeks = new Set();
 
-function renderSyllabus() {
+function renderLearn() {
   $("#weeks").innerHTML = SYLLABUS.map((w) => {
     const statuses = w.topics.map((t) => topicStatus(t.id));
     const done = statuses.filter((x) => x !== "todo").length;
     const allSkipped = statuses.every((x) => x === "skipped");
-    const badge = allSkipped ? `<span class="badge skipped">skipped</span>`
-      : done === w.topics.length ? `<span class="badge done">complete</span>`
-      : `<span class="badge">${done}/${w.topics.length}</span>`;
+    const chip = allSkipped ? `<span class="chip skipped">Skipped</span>`
+      : done === w.topics.length ? `<span class="chip done">Complete</span>`
+      : `<span class="chip">${done} / ${w.topics.length}</span>`;
 
     const topics = w.topics.map((t) => {
       const st = topicStatus(t.id);
-      const links = t.resources.map(([label, url]) =>
-        `<a href="${esc(url)}" target="_blank" rel="noopener">${esc(label)}</a>`).join(" · ");
-      return `
-        <div class="topic ${st}">
-          <h4>${esc(t.title)}</h4>
-          <div>${esc(t.what)}</div>
-          <div class="exercise"><b>Exercise:</b> ${esc(t.exercise)}</div>
-          ${links ? `<div class="muted">Resources: ${links}</div>` : ""}
-          <div class="actions">
-            ${st === "todo"
-              ? `<button class="small" data-action="done" data-id="${t.id}">Mark done</button>
-                 <button class="small ghost" data-action="skip" data-id="${t.id}">I know this, skip</button>`
-              : `<button class="small ghost" data-action="undo" data-id="${t.id}">Undo (${st})</button>`}
-          </div>
-          <textarea rows="2" placeholder="My notes on this topic..." data-notes="${t.id}">${esc(state.topics[t.id]?.notes)}</textarea>
-        </div>`;
+      const mins = readingMinutes(t.id);
+      return `<div class="topic ${st}">
+        <div>
+          <h4><a href="#${t.id}">${esc(t.title)}</a></h4>
+          <p>${esc(t.what)}</p>
+          <div class="small muted" style="margin-top:.3rem">${mins ? `${mins} min read` : "Lesson coming soon"} ${statusChip(st)}</div>
+        </div>
+        <div class="actions">
+          <a class="btn small ghost" href="#${t.id}">${mins ? "Read" : "Open"}</a>
+          ${st === "todo"
+            ? `<button class="btn small ghost" data-action="done" data-id="${t.id}">Done</button>
+               <button class="btn small ghost" data-action="skip" data-id="${t.id}">I know this</button>`
+            : `<button class="btn small ghost" data-action="undo" data-id="${t.id}">Undo</button>`}
+        </div>
+      </div>`;
     }).join("");
 
-    return `
-      <details class="week card" data-week="${w.week}" ${openWeeks.has(w.week) ? "open" : ""}>
-        <summary><h3>Week ${w.week}: ${esc(w.title)}</h3>${badge}</summary>
-        <p class="muted">Based on: ${esc(w.basedOn)}</p>
-        <p><b>Goal:</b> ${esc(w.goal)}</p>
-        <button class="small ghost" data-action="${allSkipped ? "unskipWeek" : "skipWeek"}" data-week="${w.week}">
-          ${allSkipped ? "Un-skip week" : "Skip whole week (I know it)"}</button>
+    const videos = w.videos.map(([l, u]) => `<li><a href="${esc(u)}" target="_blank" rel="noopener">${esc(l)}</a></li>`).join("");
+    return `<details class="week card" data-week="${w.week}" ${openWeeks.has(w.week) ? "open" : ""}>
+      <summary>
+        <span class="num">W${w.week}</span>
+        <span><h3>${esc(w.title)}</h3><span class="sub">${esc(w.basedOn)}</span></span>
+        ${chip}
+      </summary>
+      <div class="week-body">
+        <div class="week-meta">
+          <div><b>Goal.</b> ${esc(w.goal)}</div>
+          <div><b>Watch</b><ul>${videos}</ul></div>
+        </div>
+        <button class="btn small ghost" data-action="${allSkipped ? "unskipWeek" : "skipWeek"}" data-week="${w.week}">
+          ${allSkipped ? "Un-skip this week" : "I know this whole week, skip it"}</button>
         ${topics}
-        <div class="exercise"><b>Week project:</b> ${esc(w.project)}</div>
-      </details>`;
+        <div class="project"><b>Week project:</b> ${esc(w.project)}</div>
+      </div>
+    </details>`;
   }).join("");
-
   $("#weeks").classList.toggle("hide-finished", $("#hideFinished").checked);
 }
 
+function renderLesson(id) {
+  const t = TOPIC_BY_ID[id];
+  const w = WEEK_BY_NUM[t.week];
+  const st = topicStatus(id);
+  const idx = ALL_TOPICS.findIndex((x) => x.id === id);
+  const prev = ALL_TOPICS[idx - 1];
+  const next = ALL_TOPICS[idx + 1];
+  const mins = readingMinutes(id);
+
+  const body = hasLesson(id)
+    ? `<div class="lesson-body">${renderMarkdown(LESSONS[id])}</div>`
+    : `<div class="pending"><p class="lead">${esc(t.what)}</p>
+       <p class="muted">The full written lesson for this topic is coming in a later version.
+       Until then, use the videos and reading links below.</p></div>`;
+
+  const link = ([l, u]) => `<li><a href="${esc(u)}" target="_blank" rel="noopener">${esc(l)}</a></li>`;
+
+  $("#lesson").innerHTML = `
+    <div class="crumbs"><a href="#learn" data-open-week="${w.week}">Week ${w.week}: ${esc(w.title)}</a> · Topic ${w.topics.findIndex((x) => x.id === id) + 1} of ${w.topics.length}</div>
+    <h1>${esc(t.title)}</h1>
+    <div class="lesson-meta">
+      ${mins ? `<span class="chip accent">${mins} min read</span>` : ""}
+      ${statusChip(st)}
+      <span class="chip">Based on ${esc(w.basedOn)}</span>
+    </div>
+    ${body}
+    <div class="card exercise">
+      <div class="panel-title">Exercise: do it yourself</div>
+      <div>${esc(t.exercise)}</div>
+    </div>
+    <div class="res-grid">
+      <div class="card"><div class="panel-title">Watch</div><ul>${w.videos.map(link).join("")}</ul></div>
+      <div class="card"><div class="panel-title">Read more</div><ul>${t.resources.map(link).join("") || "<li class='muted'>Nothing extra needed.</li>"}</ul></div>
+    </div>
+    <div class="card form">
+      <label>My notes on this topic
+        <textarea rows="3" data-notes="${id}" placeholder="Key ideas, questions, links to my code…">${esc(state.topics[id]?.notes)}</textarea></label>
+      <div class="btn-row" style="margin:0">
+        ${st === "todo"
+          ? `<button class="btn" data-action="done" data-id="${id}">Mark as done</button>
+             <button class="btn ghost" data-action="skip" data-id="${id}">I already know this</button>`
+          : `<button class="btn ghost" data-action="undo" data-id="${id}">Mark as not done</button>`}
+      </div>
+    </div>
+    <nav class="pager">
+      ${prev ? `<a href="#${prev.id}"><div class="dir">← Previous</div>${esc(prev.title)}</a>` : "<span></span>"}
+      ${next ? `<a class="next" href="#${next.id}"><div class="dir">Next →</div>${esc(next.title)}</a>` : ""}
+    </nav>`;
+
+  // A "Copy" button on every code block.
+  $$("#lesson pre").forEach((pre) => {
+    const b = document.createElement("button");
+    b.className = "copy";
+    b.type = "button";
+    b.textContent = "Copy";
+    pre.appendChild(b);
+  });
+}
+
 function renderLog() {
-  // Topic dropdown (only rebuilt once, it doesn't change).
   const sel = $("#topicSelect");
   if (!sel.options.length) {
-    sel.innerHTML = `<option value="">(general / other)</option>` +
+    sel.innerHTML = `<option value="">General / other</option>` +
       ALL_TOPICS.map((t) => `<option value="${t.id}">W${t.week} · ${esc(t.title)}</option>`).join("");
   }
-
   const sorted = [...state.log].sort((a, b) => b.date.localeCompare(a.date));
   $("#entries").innerHTML = sorted.length ? sorted.map((e) => {
-    const topic = ALL_TOPICS.find((t) => t.id === e.topic);
-    const day = daysBetween(state.startDate, e.date) + 1;
-    return `
-      <div class="card entry">
-        <h4><span>${esc(e.date)} · Day ${day} · ${esc(e.hours)}h</span>
-          <button class="small ghost" data-action="deleteEntry" data-id="${e.id}">Delete</button></h4>
-        ${topic ? `<div class="muted">Week ${topic.week}: ${esc(topic.title)}</div>` : ""}
-        <p><b>Learned:</b> ${esc(e.learned)}</p>
-        ${e.struggles ? `<p><b>Struggles:</b> ${esc(e.struggles)}</p>` : ""}
-        ${e.link ? `<p><a href="${esc(e.link)}" target="_blank" rel="noopener">View code</a></p>` : ""}
-      </div>`;
+    const t = TOPIC_BY_ID[e.topic];
+    return `<div class="card entry">
+      <header>
+        <span class="when">${esc(e.date)} · Day ${daysBetween(state.startDate, e.date) + 1}</span>
+        <span><span class="chip accent">${esc(e.hours)}h</span>
+        <button class="btn small ghost" data-action="deleteEntry" data-id="${esc(e.id)}">Delete</button></span>
+      </header>
+      ${t ? `<div class="small"><a href="#${t.id}">Week ${t.week}: ${esc(t.title)}</a></div>` : ""}
+      <p><b>Learned:</b> ${esc(e.learned)}</p>
+      ${e.struggles ? `<p><b>Hard:</b> ${esc(e.struggles)}</p>` : ""}
+      ${e.link ? `<p><a href="${esc(e.link)}" target="_blank" rel="noopener">View code</a></p>` : ""}
+    </div>`;
   }).join("") : `<p class="muted">No entries yet. Your first one starts the streak.</p>`;
 }
 
-function renderSettings() {
+function renderSetup() {
   $("#startDate").value = state.startDate;
   $("#dailyGoal").value = state.dailyGoal;
 }
 
-// ---------- 5. Event handlers ----------
+// ===================================================================
+// 5. Routing: show the page named in the URL's #hash
+// ===================================================================
 
-// Tabs
-document.querySelectorAll(".tab").forEach((btn) =>
-  btn.addEventListener("click", () => {
-    document.querySelectorAll(".tab, .panel").forEach((el) => el.classList.remove("active"));
-    btn.classList.add("active");
-    $("#" + btn.dataset.tab).classList.add("active");
-  }));
+let currentView = "home";
+let currentTopic = null;
 
-// One listener for ALL buttons with data-action ("event delegation", week 9).
-document.addEventListener("click", (ev) => {
+function route() {
+  const hash = decodeURIComponent(location.hash.slice(1)) || "home";
+  if (TOPIC_BY_ID[hash]) {
+    currentView = "lesson";
+    currentTopic = hash;
+    renderLesson(hash);
+  } else {
+    currentView = ["home", "learn", "log", "setup"].includes(hash) ? hash : "home";
+  }
+  $$(".view").forEach((v) => v.classList.toggle("active", v.id === "view-" + currentView));
+  $$("[data-nav]").forEach((a) => {
+    const on = a.dataset.nav === currentView || (currentView === "lesson" && a.dataset.nav === "learn");
+    a.classList.toggle("active", on);
+    on ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current");
+  });
+  window.scrollTo(0, 0);
+}
+window.addEventListener("hashchange", route);
+
+// ===================================================================
+// 6. Events
+// ===================================================================
+
+// One click listener for every button with data-action ("event delegation", week 9).
+document.addEventListener("click", async (ev) => {
+  const weekLink = ev.target.closest("[data-open-week]");
+  if (weekLink) { openWeeks.add(Number(weekLink.dataset.openWeek)); renderLearn(); }
+
+  const copyBtn = ev.target.closest(".copy");
+  if (copyBtn) {
+    const code = copyBtn.parentElement.querySelector("code").textContent;
+    try { await navigator.clipboard.writeText(code); copyBtn.textContent = "Copied"; }
+    catch { copyBtn.textContent = "Select and copy"; }
+    setTimeout(() => (copyBtn.textContent = "Copy"), 1500);
+    return;
+  }
+
   const btn = ev.target.closest("[data-action]");
   if (!btn) return;
   const { action, id } = btn.dataset;
-  const week = SYLLABUS.find((w) => w.week === Number(btn.dataset.week));
 
-  if (action === "done") setTopic(id, { status: "done", date: todayISO() });
-  if (action === "skip") setTopic(id, { status: "skipped" });
+  if (action === "done") { setTopic(id, { status: "done", date: todayISO() }); notify("Marked as done."); }
+  if (action === "skip") { setTopic(id, { status: "skipped" }); notify("Skipped. You can undo it from Learn."); }
   if (action === "undo") setTopic(id, { status: "todo" });
   if (action === "skipWeek" || action === "unskipWeek") {
     const status = action === "skipWeek" ? "skipped" : "todo";
-    week.topics.forEach((t) => (state.topics[t.id] = { ...(state.topics[t.id] || {}), status }));
-    save(); render();
+    WEEK_BY_NUM[btn.dataset.week].topics.forEach((t) => (state.topics[t.id] = { ...(state.topics[t.id] || {}), status }));
+    save(); renderAll();
   }
   if (action === "deleteEntry" && confirmClick(btn, "Click again to delete")) {
     state.log = state.log.filter((e) => e.id !== id);
-    save(); render();
+    save(); renderAll();
   }
 });
 
-// Keep track of which weeks are expanded.
+// Remember which weeks are expanded so re-rendering keeps them open.
 document.addEventListener("toggle", (ev) => {
   const wk = Number(ev.target.dataset?.week);
-  if (!wk) return;
-  ev.target.open ? openWeeks.add(wk) : openWeeks.delete(wk);
+  if (wk) ev.target.open ? openWeeks.add(wk) : openWeeks.delete(wk);
 }, true);
 
-// Topic notes: save as you type, without re-rendering (so typing isn't interrupted).
+// Notes save as you type, without re-rendering (so the cursor doesn't jump).
 document.addEventListener("input", (ev) => {
   const id = ev.target.dataset?.notes;
   if (!id) return;
@@ -300,51 +421,49 @@ document.addEventListener("input", (ev) => {
   save();
 });
 
-$("#hideFinished").addEventListener("change", renderSyllabus);
-$("#expandAll").addEventListener("click", () => { SYLLABUS.forEach((w) => openWeeks.add(w.week)); renderSyllabus(); });
-$("#collapseAll").addEventListener("click", () => { openWeeks.clear(); renderSyllabus(); });
+$("#hideFinished").addEventListener("change", renderLearn);
+$("#expandAll").addEventListener("click", () => { SYLLABUS.forEach((w) => openWeeks.add(w.week)); renderLearn(); });
+$("#collapseAll").addEventListener("click", () => { openWeeks.clear(); renderLearn(); });
 
-// Daily log form
-$("#logForm").date.value = todayISO();
-$("#logForm").addEventListener("submit", (ev) => {
-  ev.preventDefault(); // stop the browser from reloading the page
-  const data = Object.fromEntries(new FormData(ev.target));
-  state.log.push({ id: crypto.randomUUID(), ...data, hours: Number(data.hours) });
+const form = $("#logForm");
+form.date.value = todayISO();
+form.addEventListener("submit", (ev) => {
+  ev.preventDefault();                       // stop the browser from reloading the page
+  const data = Object.fromEntries(new FormData(form));
+  state.log.push({ id: String(Date.now()) + Math.random().toString(16).slice(2, 6), ...data, hours: Number(data.hours) });
   save();
-  ev.target.reset();
-  ev.target.date.value = todayISO();
-  render();
+  form.reset();
+  form.date.value = todayISO();
+  renderAll();
+  notify("Entry saved. Keep the streak going!");
 });
 
-// Settings
 $("#saveSettings").addEventListener("click", () => {
   state.startDate = $("#startDate").value || todayISO();
   state.dailyGoal = Number($("#dailyGoal").value) || 3;
-  save(); render();
+  save(); renderAll();
   notify("Settings saved.");
 });
 
-// Export: turn state into JSON text, show it, copy it, and try to download it.
 $("#exportBtn").addEventListener("click", async () => {
   const json = JSON.stringify(state, null, 2);
   $("#backupText").value = json;
-  try { await navigator.clipboard.writeText(json); notify("Backup copied to clipboard and shown in the box below."); }
+  try { await navigator.clipboard.writeText(json); notify("Backup copied to clipboard and shown below."); }
   catch { notify("Backup shown in the box below. Copy it somewhere safe."); }
-  const blob = new Blob([json], { type: "application/json" });
-  const a = document.createElement("a");
-  a.href = URL.createObjectURL(blob);
-  a.download = `code-journey-backup-${todayISO()}.json`;
-  a.click();
-  URL.revokeObjectURL(a.href);
+  try {                                      // downloads may be blocked in embedded viewers
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([json], { type: "application/json" }));
+    a.download = `code-journey-backup-${todayISO()}.json`;
+    a.click();
+  } catch {}
 });
 
-// Import: replace state with a backup (from a file or pasted text).
 function importJSON(text) {
   try {
     const data = JSON.parse(text);
-    if (!Array.isArray(data.log) || typeof data.topics !== "object") throw new Error("Not a valid backup");
+    if (!Array.isArray(data.log) || typeof data.topics !== "object") throw new Error("not a valid backup");
     state = Object.assign(defaultState(), data);
-    save(); render();
+    save(); renderAll();
     notify("Progress imported.");
   } catch (err) {
     notify("Import failed: " + err.message);
@@ -360,10 +479,13 @@ $("#importText").addEventListener("click", () => importJSON($("#backupText").val
 $("#resetBtn").addEventListener("click", (ev) => {
   if (confirmClick(ev.target, "Click again: this deletes ALL progress")) {
     state = defaultState();
-    save(); render();
+    save(); renderAll();
     notify("Everything was reset.");
   }
 });
 
-// ---------- 6. Start ----------
-render();
+// ===================================================================
+// 7. Start
+// ===================================================================
+renderAll();
+route();

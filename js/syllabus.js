@@ -6,7 +6,8 @@
  *
  * Structure:
  *   SYLLABUS = [ week, week, ... ]
- *   week  = { week, title, basedOn, goal, topics: [topic, ...], project }
+ *   week  = { week, title, videos, basedOn, goal, topics: [topic, ...], project }
+ *   videos = [[label, url], ...]: lecture videos to WATCH for the week
  *   topic = { id, title, what, exercise, resources: [[label, url], ...] }
  *
  * Every topic `id` must be unique — progress is saved under that id.
@@ -14,6 +15,7 @@
 const SYLLABUS = [
   {
     week: 1,
+    videos: [["CS50x Lecture 0: Computational thinking", "https://cs50.harvard.edu/x/"], ["Missing Semester lecture videos (shell, Git, editors)", "https://missing.csail.mit.edu/2020/"], ["Crash Course Computer Science (YouTube playlist)", "https://www.youtube.com/playlist?list=PL8dPuuaLjXtNlUrzyH5r6jN9ulIgZBpdo"]],
     title: "How Computers Work & Your Toolbox",
     basedOn: "Harvard CS50 (Week 0) · MIT 'The Missing Semester'",
     goal: "Understand what a computer actually does, and become fluent in the terminal, Git and an editor.",
@@ -43,6 +45,7 @@ const SYLLABUS = [
   },
   {
     week: 2,
+    videos: [["MIT 6.100L lecture videos", "https://ocw.mit.edu/courses/6-100l-introduction-to-cs-and-programming-using-python-fall-2022/video_galleries/lecture-videos/"], ["CS50's Introduction to Programming with Python", "https://cs50.harvard.edu/python/"]],
     title: "Programming Fundamentals (Python)",
     basedOn: "MIT 6.100L Introduction to CS & Programming in Python",
     goal: "Write small programs confidently: variables, branching, loops, functions, strings.",
@@ -76,6 +79,7 @@ const SYLLABUS = [
   },
   {
     week: 3,
+    videos: [["MIT 6.100L lecture videos", "https://ocw.mit.edu/courses/6-100l-introduction-to-cs-and-programming-using-python-fall-2022/video_galleries/lecture-videos/"], ["Berkeley CS61A lectures", "https://cs61a.org/"]],
     title: "Data Structures in Python & Recursion",
     basedOn: "MIT 6.100L · Berkeley CS61A",
     goal: "Choose the right built-in data structure and think recursively.",
@@ -105,6 +109,7 @@ const SYLLABUS = [
   },
   {
     week: 4,
+    videos: [["Berkeley CS61A lectures", "https://cs61a.org/"], ["CS50 Python: object-oriented programming lecture", "https://cs50.harvard.edu/python/"]],
     title: "Abstraction: Higher-Order Functions & OOP",
     basedOn: "Berkeley CS61A Structure & Interpretation of Computer Programs",
     goal: "Think in abstractions — functions as values, objects, and interfaces.",
@@ -134,6 +139,7 @@ const SYLLABUS = [
   },
   {
     week: 5,
+    videos: [["CS50x Lectures 1–5 (C, arrays, memory)", "https://cs50.harvard.edu/x/"]],
     title: "Under the Hood: C & Memory",
     basedOn: "Harvard CS50 Weeks 1–5 · Stanford CS107",
     goal: "Understand what Python hides from you: memory, pointers, compilation.",
@@ -163,6 +169,7 @@ const SYLLABUS = [
   },
   {
     week: 6,
+    videos: [["MIT 6.006 lecture videos", "https://ocw.mit.edu/courses/6-006-introduction-to-algorithms-spring-2020/video_galleries/lecture-videos/"], ["Princeton Algorithms, Part I (Coursera, free to audit)", "https://www.coursera.org/learn/algorithms-part1"]],
     title: "Algorithms I: Complexity, Sorting, Linear Structures",
     basedOn: "MIT 6.006 Introduction to Algorithms · Princeton Algorithms (Sedgewick)",
     goal: "Analyze code with Big-O and implement core data structures yourself.",
@@ -192,6 +199,7 @@ const SYLLABUS = [
   },
   {
     week: 7,
+    videos: [["MIT 6.006 lecture videos", "https://ocw.mit.edu/courses/6-006-introduction-to-algorithms-spring-2020/video_galleries/lecture-videos/"], ["Princeton Algorithms, Part II (Coursera)", "https://www.coursera.org/learn/algorithms-part2"]],
     title: "Algorithms II: Trees, Graphs, Dynamic Programming",
     basedOn: "MIT 6.006 · Stanford CS161",
     goal: "Master the structures and techniques behind technical interviews.",
@@ -221,6 +229,7 @@ const SYLLABUS = [
   },
   {
     week: 8,
+    videos: [["CS50 Web: HTML, CSS & Git lectures", "https://cs50.harvard.edu/web/"]],
     title: "The Web: HTTP, HTML & CSS",
     basedOn: "Harvard CS50 Web · The Odin Project · MDN Learn",
     goal: "Know exactly how a web page gets to a browser and build responsive, accessible layouts.",
@@ -250,6 +259,7 @@ const SYLLABUS = [
   },
   {
     week: 9,
+    videos: [["CS50 Web: JavaScript lecture", "https://cs50.harvard.edu/web/"]],
     title: "JavaScript & the Browser",
     basedOn: "CS50 Web Lecture 5 · javascript.info · The Odin Project",
     goal: "Make pages interactive and understand JavaScript's async model deeply.",
@@ -279,6 +289,7 @@ const SYLLABUS = [
   },
   {
     week: 10,
+    videos: [["CS50 SQL lectures", "https://cs50.harvard.edu/sql/"], ["CS50 Web: SQL, models & migrations", "https://cs50.harvard.edu/web/"]],
     title: "Back End: Servers, Databases & SQL",
     basedOn: "CS50 Web · CS50 SQL · Stanford CS145 (intro)",
     goal: "Build a server that stores data safely and exposes an API.",
@@ -308,6 +319,7 @@ const SYLLABUS = [
   },
   {
     week: 11,
+    videos: [["CS50 Web: testing, CI/CD, scalability & security", "https://cs50.harvard.edu/web/"], ["react.dev tutorial: Tic-Tac-Toe", "https://react.dev/learn/tutorial-tic-tac-toe"]],
     title: "Professional Engineering & Reading AI Code",
     basedOn: "CS50 Web · Stanford CS142 · OWASP · Google Engineering Practices",
     goal: "Work like a professional: frameworks, testing, security, and critically reviewing AI-written code.",
@@ -337,6 +349,7 @@ const SYLLABUS = [
   },
   {
     week: 12,
+    videos: [["CS50 on YouTube (seminars & final project tips)", "https://www.youtube.com/@cs50"]],
     title: "Capstone: Build Your Own Website",
     basedOn: "CS50 Final Project · CS50 Web Capstone",
     goal: "Design, build, test, and ship your own complete website — with AI as an assistant you verify, not a crutch.",

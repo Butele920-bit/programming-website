@@ -2,7 +2,7 @@
 
 A personal website for learning programming **from scratch to building your own full-stack website in 12 weeks**, and for recording your progress every day.
 
-**Open it:** https://claude.ai/artifact/4XbJ5QWHnhjygnLF5ajXsv. You can also open `index.html` in any browser, or turn on GitHub Pages (see below).
+**Open it:** https://butele920-bit.github.io/programming-website/ (a clean page with no Claude frame, once GitHub Pages is on; see below). It also works at https://claude.ai/artifact/4XbJ5QWHnhjygnLF5ajXsv, or open `index.html` in any browser.
 
 ## What's inside
 - **A demanding 12-week syllabus (61 topics)** modelled on Harvard CS50 / CS50 Web / CS50 SQL, MIT 6.100L and 6.006, Berkeley CS61A, Stanford CS107/CS161, MIT's Missing Semester and OWASP.
@@ -38,4 +38,4 @@ node tools/build-lessons.js
 Progress is stored in your browser (localStorage, key `codeJourney.v1`). Use **Setup → Export progress** to back it up, and **Import** to restore it on another device.
 
 ## Put it online with GitHub Pages
-In the repository, go to **Settings → Pages → Deploy from a branch**, then choose the branch and `/ (root)`.
+In the repository, go to **Settings → Pages**. Under **Build and deployment**, set Source to **Deploy from a branch**, choose `claude/confident-bohr-ho8vae` (or `main` after merging) and `/ (root)`, then press **Save**. After about a minute the site is live at https://butele920-bit.github.io/programming-website/. The empty `.nojekyll` file tells GitHub to serve the files as they are.

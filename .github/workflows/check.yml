@@ -1,0 +1,16 @@
+# Runs on every push: checks that every practice exercise's solution passes its tests,
+# that every quiz question is well formed, and that js/lessons.js matches lessons/.
+name: Check the course
+on: [push, pull_request]
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Lessons bundle is up to date
+        run: node tools/build-lessons.js && git diff --exit-code js/lessons.js
+      - name: Exercises and quiz questions
+        run: npm test

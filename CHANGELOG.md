@@ -118,3 +118,38 @@ Each version adds at least 10 improvements over the previous one.
 12. **Practice progress everywhere**: "Practice 1/2" chips on Learn, a Practice button on Today, three new achievements, and a "practice exercises are waiting" nudge when you mark a topic done.
 13. **Every exercise is verified**: `tools/check-practice.js` runs each model solution for real (Python, Node.js, gcc, bash, SQLite). It proves the solutions pass and the starter code fails, so the tests really test something.
 14. Fixed: reaching the end of a lesson no longer redraws the whole page (it used to interrupt you while typing below it). Everything you type is also saved when you leave the page.
+
+## Version 9: quizzes and exams
+1. **Quick quiz at the end of every lesson**: 4 multiple-choice questions with shuffled answers. Each answer is marked instantly, with an explanation of *why*. Your best score is saved, and **Try again** reshuffles.
+2. **A bank of 244 questions** (`js/quiz.js`), 4 for each of the 61 topics. Every question has a written explanation.
+3. **Week exams** for all 12 weeks: 15 questions (12 multiple choice plus 3 typed *predict the output* or *short answer*), 20 minutes, pass mark 80%.
+4. **Mid-term** (weeks 1–6: 30 questions, 45 minutes) and **final** (all 12 weeks: 45 questions, 75 minutes). Questions are drawn at random and spread evenly over the topics, so every retake is a new exam.
+5. **A real exam screen**:
+   - one question at a time;
+   - numbered squares showing answered and flagged questions;
+   - a progress bar, **flag for review**, and Previous/Next;
+   - Part A (multiple choice) and Part B (typed);
+   - submitting asks again and warns about unanswered or flagged questions.
+6. **Countdown clock**: warnings at 5 minutes and 1 minute. At 0:00 the exam is **submitted automatically**, even if you're on another page. Answers save as you go, so a reload or a closed tab picks up where you were.
+7. **"Exam in progress" button** on every other page, with the time left, to jump back in. Leaving the exam reminds you that the clock keeps running.
+8. **Exam keys**: **A–D** (or 1–4) answer, **←/→** move, **F** flags. Number keys don't leave the exam by accident.
+9. **Results page**:
+   - score, pass or fail, time used, and your previous best;
+   - a bar for every topic, with weak topics listed as **Study these again**;
+   - every question reviewed with your answer, the right answer and the explanation;
+   - an **Only the ones I missed** filter.
+10. **Pass a week exam to skip the week**: the results page offers to mark the week's unfinished topics as known.
+11. **Mistakes notebook**: every wrong answer, from an exam or a lesson quiz, is collected. **Practise my mistakes** asks only those questions, marked instantly, and a question leaves the notebook when you get it right.
+12. **Exams page** (in the top menu, the phone's More menu, and key **4**):
+    - stats;
+    - a card for every exam with your best score, attempts and a **Ready** label once you've finished that week;
+    - a chart of your scores against the 80% line;
+    - a history table where any past exam can be reviewed.
+13. **Exams everywhere it matters**:
+    - a **Week N exam** button in every week on Learn, plus *Quiz 3/4* and *✓ Exam* labels;
+    - a Today shortcut that suggests the exam you're ready for;
+    - 5 new badges (Quiz whiz, Exam ready, Six weeks strong, Graduate, Learn from mistakes);
+    - Exams in **Jump to…**;
+    - a new guide section explaining every kind of test.
+14. **Importing a backup now merges** practice exercises, quiz scores, exam history and the mistakes notebook (before, practice progress on the other device was ignored).
+15. Messages no longer cover the lesson bar or the exam button. Hover highlights no longer stick after a tap on phones and iPads.

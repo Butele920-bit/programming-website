@@ -31,6 +31,7 @@
       <a href="#home" data-nav="home">Today</a>
       <a href="#learn" data-nav="learn">Learn</a>
       <a href="#practice" data-nav="practice">Practice</a>
+      <a href="#exams" data-nav="exams">Exams</a>
       <a href="#review" data-nav="review">Review <span id="dueCount" class="count due-count"></span></a>
       <a href="#play" data-nav="play">Playground</a>
       <a href="#log" data-nav="log">Daily log</a>
@@ -52,6 +53,7 @@
     <button type="button" id="moreBtn" aria-expanded="false" aria-controls="moreSheet"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/></svg>More</button>
   </nav>
   <div id="moreSheet" class="sheet" hidden>
+    <a href="#exams" data-nav="exams">Exams</a>
     <a href="#play" data-nav="play">Playground</a>
     <a href="#setup" data-nav="setup">Setup &amp; backup</a>
     <a href="#guide" data-nav="guide">How to use this site</a>
@@ -132,6 +134,30 @@
         </select>
       </div>
       <div id="practiceList"></div>
+    </section>
+
+    <!-- EXAMS overview -->
+    <section id="view-exams" class="view">
+      <div class="page-head">
+        <h1>Exams</h1>
+        <p class="lead">Timed, automatically marked exams: one for every week, a <b>mid-term</b> (weeks 1–6) and a <b>final</b> (all 12 weeks).
+          Questions are drawn at random each time and the answers are shuffled. Pass mark: <b>80%</b>.</p>
+      </div>
+      <div id="examResume"></div>
+      <div id="examStats" class="stats"></div>
+      <h2>Big exams</h2>
+      <div id="examBig" class="exam-grid"></div>
+      <h2>Week exams</h2>
+      <div id="examWeeks" class="exam-grid"></div>
+      <h2>Mistakes notebook</h2>
+      <div id="mistakesBox"></div>
+      <h2>History</h2>
+      <div id="examHistory"></div>
+    </section>
+
+    <!-- EXAM (taking one, or its results) -->
+    <section id="view-exam" class="view">
+      <div id="examBox" class="exam"></div>
     </section>
 
     <!-- REVIEW (spaced repetition) -->
@@ -256,6 +282,7 @@
   <nav id="lessonBar" class="lesson-bar" aria-label="Lesson navigation" hidden></nav>
   <button id="toTop" class="to-top" type="button" aria-label="Back to top" hidden>↑</button>
   <button id="exitFocus" class="exit-focus" type="button" data-action="focus" hidden>Exit focus mode</button>
+  <button id="examPill" class="exam-pill" type="button" data-action="examContinue" hidden>⏱ Exam · <span></span> · Continue</button>
 
   <dialog id="jumpDlg" class="dlg" aria-label="Jump to">
     <input type="search" id="jumpInput" placeholder="Type a page or lesson… (e.g. pointers, log)" autocomplete="off" aria-label="Search pages and lessons">
@@ -266,7 +293,8 @@
     <h2 style="margin-top:0">Keyboard shortcuts</h2>
     <table>
       <tr><td><kbd>Ctrl</kbd> + <kbd>K</kbd></td><td>Jump to any page or lesson</td></tr>
-      <tr><td><kbd>1</kbd> … <kbd>7</kbd></td><td>Today, Learn, Practice, Review, Playground, Daily log, Setup</td></tr>
+      <tr><td><kbd>1</kbd> … <kbd>8</kbd></td><td>Today, Learn, Practice, Exams, Review, Playground, Daily log, Setup</td></tr>
+      <tr><td><kbd>A</kbd>–<kbd>D</kbd> · <kbd>←</kbd> <kbd>→</kbd></td><td>In an exam: choose an answer · previous / next question</td></tr>
       <tr><td><kbd>Ctrl</kbd> + <kbd>Enter</kbd></td><td>Check a practice answer, or run Playground code</td></tr>
       <tr><td><kbd>/</kbd></td><td>Search lessons</td></tr>
       <tr><td><kbd>←</kbd> <kbd>→</kbd></td><td>Previous / next lesson (or swipe on a phone or iPad)</td></tr>
@@ -282,6 +310,7 @@
   <script src="js/syllabus.js"></script>
   <script src="js/lessons.js"></script>
   <script src="js/practice.js"></script>
+  <script src="js/quiz.js"></script>
   <script src="js/checker.js"></script>
   <script src="js/markdown.js"></script>
   <script src="js/app.js"></script>

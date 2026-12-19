@@ -55,6 +55,7 @@
   <div id="moreSheet" class="sheet" hidden>
     <a href="#exams" data-nav="exams">Exams</a>
     <a href="#transcript" data-nav="transcript">Transcript</a>
+    <a href="#glossary" data-nav="glossary">Glossary · 术语表</a>
     <a href="#play" data-nav="play">Playground</a>
     <a href="#setup" data-nav="setup">Setup &amp; backup</a>
     <a href="#guide" data-nav="guide">How to use this site</a>
@@ -70,6 +71,7 @@
       <div id="hero" class="hero"></div>
       <div id="quick" class="quick"></div>
       <div id="timer" class="card timer"></div>
+      <div id="daily"></div>
       <div class="stats" id="stats"></div>
       <div class="two-col">
         <div>
@@ -113,6 +115,7 @@
         <label class="check"><input type="checkbox" id="hideFinished"> Hide finished and skipped</label>
         <button id="expandAll" class="btn ghost">Expand all</button>
         <button id="collapseAll" class="btn ghost">Collapse all</button>
+        <a class="btn ghost" href="#glossary">📖 Glossary <span lang="zh">术语表</span></a>
       </div>
       <div id="bookmarks"></div>
       <div id="weeks"></div>
@@ -174,6 +177,22 @@
       <div id="examBox" class="exam"></div>
     </section>
 
+    <!-- GLOSSARY (English and Chinese) -->
+    <section id="view-glossary" class="view">
+      <div class="page-head">
+        <h1>Glossary <span class="zh" lang="zh">术语表</span></h1>
+        <p class="lead">The words programmers use, in English and <span lang="zh">中文</span>, each with a short explanation and the lesson that teaches it.
+          In lessons, these words are <span class="gl-sample">underlined</span>: tap one to see what it means.</p>
+      </div>
+      <div class="toolbar">
+        <input type="search" id="glSearch" placeholder="Search in English or 中文" aria-label="Search the glossary" style="max-width:320px;margin:0">
+        <select id="glWeek" aria-label="Week" style="max-width:300px;margin:0"></select>
+        <span id="glCount" class="small muted"></span>
+      </div>
+      <label class="check" style="margin:.2rem 0 1rem"><input type="checkbox" id="glHints"> Underline these words in lessons (tap one for the Chinese and a short explanation)</label>
+      <div id="glList"></div>
+    </section>
+
     <!-- TRANSCRIPT (grades and certificate) -->
     <section id="view-transcript" class="view">
       <div class="page-head">
@@ -214,10 +233,12 @@
         <textarea id="playCode" class="code-input" rows="14" spellcheck="false" aria-label="JavaScript code"></textarea>
         <div class="btn-row" style="margin:.8rem 0 0">
           <button class="btn" id="playRun">Run (Ctrl+Enter)</button>
+          <button class="btn ghost" id="playTrace" title="Watch your Python run one line at a time, with the variables">👣 Step through</button>
           <button class="btn ghost" id="playClear">Clear output</button>
           <button class="btn ghost" id="playReset">Reset example</button>
         </div>
         <pre id="playOut" class="run-out" aria-live="polite"></pre>
+        <div id="playTraceAnchor"></div>
       </div>
     </section>
 
@@ -266,6 +287,7 @@
           <label>Daily goal (hours) <input type="number" id="dailyGoal" min="0.5" max="16" step="0.5"></label>
         </div>
         <button id="saveSettings" class="btn">Save settings</button>
+        <label class="check" style="margin-top:1rem"><input type="checkbox" id="zhHints"> In lessons, underline programming words: tap one for the Chinese (<span lang="zh">中文</span>) and a short explanation</label>
       </div>
       <h2>Use it like an app</h2>
       <div class="card" id="installCard">
@@ -340,6 +362,7 @@
   <script src="js/lessons.js"></script>
   <script src="js/practice.js"></script>
   <script src="js/quiz.js"></script>
+  <script src="js/glossary.js"></script>
   <script src="js/checker.js"></script>
   <script src="js/markdown.js"></script>
   <script src="js/app.js"></script>

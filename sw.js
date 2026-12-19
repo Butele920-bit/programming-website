@@ -7,9 +7,9 @@
  *  - Fonts: use the saved copy first (they never change).
  * Python (Pyodide) is not stored here; the browser's normal cache keeps it.
  */
-const CACHE = "code-journey-v11";
+const CACHE = "code-journey-v12";
 const FILES = [
-  "./", "index.html", "css/style.css", "js/syllabus.js", "js/lessons.js", "js/practice.js", "js/quiz.js", "js/checker.js", "js/markdown.js", "js/app.js",
+  "./", "index.html", "css/style.css", "js/syllabus.js", "js/lessons.js", "js/practice.js", "js/quiz.js", "js/glossary.js", "js/checker.js", "js/markdown.js", "js/app.js",
   "manifest.webmanifest", "icons/icon.svg", "icons/icon-192.png", "icons/apple-touch-icon.png",
 ];
 

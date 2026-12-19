@@ -208,3 +208,35 @@ Each version adds at least 10 improvements over the previous one.
 14. **"What's new" lists only what's new for you**: version 11 news if you saw version 10, both if you're coming from an older version.
 15. **Every exercise now verified in real Python in the browser**, including the 8 SQL and password-hashing ones that could only be checked offline before: each solution passes and each starter fails.
 16. **Phone layout**: the transcript shows course, best exam and grade on small screens. **Guide**, keyboard list and README updated.
+
+## Version 12: understand what code does
+1. **👣 Step through**: watch Python run one line at a time, like a debugger.
+   - The arrow ➜ marks the line that runs next; the line that just ran is green.
+   - Every variable is shown, and the ones that just changed are highlighted ("`total` changed from 72 to 163").
+   - Function calls and returns are shown, each call with its own variables.
+   - You see the output so far.
+   - Move with Next / Back, the slider, or ← →.
+
+   It uses Python's own tracer (`sys.settrace`) and stops after 300 steps.
+2. Step through is on **Python examples in lessons**, in the **Playground**, and in **Python exercises** (your own code).
+3. After a **predict the output** exercise: **Watch it run, step by step**. After a wrong answer the button says it shows the answer.
+4. **💡 What this error means**: under any error, a plain explanation of what usually causes it and what to check, with the error's Chinese name. It covers about 40 common Python, JavaScript and SQL errors, such as:
+   - `NameError`, `TypeError` (8 kinds), `IndexError`, `KeyError`;
+   - `AttributeError` on `None`, `SyntaxError`, `IndentationError`, `RecursionError`;
+   - JavaScript's "Cannot read properties of undefined";
+   - SQL's "no such column".
+
+   It appears in lessons, the Playground, exercises and step through.
+5. **▶ Run** button in Python and JavaScript exercises: see what your code prints, without the tests. If nothing prints, it suggests how to call your function.
+6. **Compare with your code** in *Show solution*: a line-by-line comparison of your code and the solution.
+7. **📖 Glossary · 术语表**: 209 programming words with their Chinese, a plain explanation and the lesson that teaches them. It has a search (English or Chinese), a week filter, and a ✓ on words from topics you've finished.
+8. **Words underlined in lessons**: the first time a glossary word appears in a lesson, tap it (or point at it) to see the Chinese and the explanation.
+   - Words with an everyday meaning ("set", "class", "key") are only underlined in their own lesson.
+   - The hints can be turned off in Setup or on the Glossary page.
+9. **Jump to…** finds glossary words in English or Chinese (try 指针).
+10. **☀️ Daily challenge** on Today: 3 questions a day from what you've studied: 2 lesson-quiz questions (one from your mistakes notebook if you have any) and a glossary word. Finishing them every day builds a 🔥 streak. Your best streak is kept.
+11. **The week's topics at the top of every lesson**, as a row of links with ✓ for finished ones, so you can move around the week in one tap.
+12. **Glossary links** on Learn and in the More menu. The guide has new sections: *Understanding code* and *Daily challenge*.
+13. **`npm test` also checks the glossary** (`tools/check-glossary.js`): Chinese present, real topics, no duplicate words, balanced code marks.
+14. The service worker caches the glossary for offline use. The README has new screenshots.
+

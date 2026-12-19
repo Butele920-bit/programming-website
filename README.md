@@ -16,12 +16,23 @@ It works on a computer, a phone or an iPad, and offline. On an iPad or iPhone, o
 - **Run code in the page**: JavaScript and Python examples have ▶ Run buttons, and the **Playground** runs your own code.
 - **Skip what you know**: skip topics or whole weeks, or pass the week exam.
 
+**Understand what code does**
+- **👣 Step through**: watch Python run one line at a time, with every variable, each function call and return, and the output so far.
+  It's on Python examples in lessons, in the Playground, in Python exercises, and after *predict the output* exercises.
+- **💡 What this error means**: a plain explanation under every error message (Python, JavaScript and SQL), with its Chinese name.
+- **📖 Glossary · 术语表**: 209 programming words in English and Chinese, each with a short explanation and its lesson.
+  In lessons they're underlined: tap one to see it.
+
+![Stepping through a Python function](docs/screenshots/step-through.png)
+
+![A glossary word in a lesson](docs/screenshots/glossary-hint.png)
+
 **Practise**: 131 exercises, 2–3 after every topic, **checked automatically**:
 - write Python, JavaScript, SQL, HTML or CSS;
 - predict what a program prints;
 - type the right command.
 
-Hints, solutions and explanations are included. **Practice sessions** give you one exercise at a time with Previous / Next: a whole week, or whatever the filters show (say, only *Predict the output*).
+Hints, solutions and explanations are included, plus a **▶ Run** button to see what your code prints before you check it, and **Compare with your code** in the solution. **Practice sessions** give you one exercise at a time with Previous / Next: a whole week, or whatever the filters show (say, only *Predict the output*).
 
 ![A practice exercise with its test results](docs/screenshots/practice.png)
 
@@ -59,6 +70,7 @@ Hints, solutions and explanations are included. **Practice sessions** give you o
 | ![An exam question](docs/screenshots/exam.png) | ![Exam results by topic](docs/screenshots/results.png) |
 
 **Keep going**
+- **☀️ Daily challenge** on Today: 3 quick questions a day from what you've studied, with a streak.
 - **Today**: your next lesson, study timer, goal ring, streaks, hours per week, projected finish date, a 90-day heatmap and achievements.
 - **Daily log** (Markdown, search, edit, export as a journal), topic **notes** and **bookmarks**.
 - **Spaced-repetition review** of every lesson's questions.
@@ -67,7 +79,7 @@ Hints, solutions and explanations are included. **Practice sessions** give you o
 - **Jump to…** (Ctrl K), which also lists the lessons you opened recently, and keyboard shortcuts (press **?**).
 - A tab bar on phones.
 - **Continue where you stopped** in a lesson; Back returns you to where you were.
-- Every lesson ends with **your steps for this topic**: read, quiz, practice, exercise, done.
+- Every lesson starts with **the week's topics** as a row of links, and ends with **your steps for this topic**: read, quiz, practice, exercise, done.
 
 <p>
   <img src="docs/screenshots/phone-quiz.png" alt="The quick quiz on a phone" width="260">
@@ -89,13 +101,15 @@ Plain HTML, CSS and JavaScript with no frameworks and no build step, so you can 
 | `js/lessons.js` | **Generated** from `lessons/` by `tools/build-lessons.js` |
 | `js/practice.js` | The 131 practice exercises, their tests and solutions |
 | `js/checker.js` | Builds the test programs that check your answers (shared with the tools) |
-| `js/quiz.js` | 244 multiple-choice questions for the quizzes and exams |
+| `js/quiz.js` | 277 multiple-choice questions for the quizzes and exams (33 of them "find the bug in AI-written code") |
+| `js/glossary.js` | 209 programming words in English and Chinese, with explanations |
 | `js/markdown.js` | A small hand-written Markdown → HTML converter |
-| `js/app.js` | State, saving, pages, review, practice, exams, code runners |
+| `js/app.js` | State, saving, pages, review, practice, exams, code runners, step through, error help |
 | `sw.js`, `manifest.webmanifest`, `icons/` | Offline support and "install as an app" |
 | `tools/check-practice.js` | Runs every exercise's model solution against its tests |
 | `tools/check-quiz.js` | Checks every quiz question and that each week exam has enough questions |
-| `CHANGELOG.md` | What changed in each of the 10 versions |
+| `tools/check-glossary.js` | Checks every glossary word (Chinese, topic, no duplicates) |
+| `CHANGELOG.md` | What changed in each of the 12 versions |
 
 ## Editing
 After editing a lesson, rebuild the bundle:

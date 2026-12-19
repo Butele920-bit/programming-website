@@ -15,8 +15,8 @@
 // ===================================================================
 
 const STORAGE_KEY = "codeJourney.v1";   // keep this key so old progress still loads
-const DATA_VERSION = 10;                 // bump when the saved format changes, and add a step to migrate()
-const APP_VERSION = 11;                  // shown in the footer; bump to show the "What's new" card again
+const DATA_VERSION = 11;                 // bump when the saved format changes, and add a step to migrate()
+const APP_VERSION = 12;                  // shown in the footer; bump to show the "What's new" card again
 const TOTAL_DAYS = 90;
 
 function defaultState() {
@@ -25,7 +25,7 @@ function defaultState() {
     dailyGoal: 3,      // hours per day
     topics: {},        // { topicId: { status: "done" | "skipped" | "todo", notes, date } }
     log: [],           // [{ id, date, hours, topic, learned, struggles, link }]
-    prefs: { fontSize: 18, hideFinished: false },
+    prefs: { fontSize: 18, hideFinished: false, zhHints: true },
     lastLesson: null,  // the lesson you opened most recently (for "Continue reading")
     tests: {},         // week placement tests: { weekNumber: { questionIndex: true/false } }
     review: {},        // spaced repetition: { "topicId#n": { box: 0-5, due: "YYYY-MM-DD" } }
@@ -48,6 +48,7 @@ function defaultState() {
     session: null,     // the practice session in progress: { title, sub, keys: ["topicId#n"], idx, start, solvedAtStart }
     recent: [],        // lessons you opened most recently (for Jump to…), newest first
     name: "",          // the name printed on your certificate
+    daily: null,       // today's daily challenge: { date, items, picks, streak, best, lastDone }
     version: DATA_VERSION,
   };
 }
@@ -260,6 +261,7 @@ const RENDERERS = {
   exam: () => renderExam(),
   transcript: () => renderTranscript(),
   session: () => renderSession(),
+  glossary: () => renderGlossary(),
   play: () => {},
 };
 function renderAll() {
@@ -335,6 +337,7 @@ function renderHome() {
   // One-tap shortcuts to the things you do every day.
   const dueN = dueCards().length;
   const loggedToday = state.log.some((e) => e.date === todayISO());
+  renderDaily();
   $("#quick").innerHTML = `
     <button class="qa-btn" data-action="timerToggle">${state.timer.start ? "⏸ Pause timer" : "⏱ Start study timer"}</button>
     <a class="qa-btn" href="#review">🗂 Review${dueN ? ` · <b>${dueN} due</b>` : " · all caught up"}</a>
@@ -584,6 +587,7 @@ function renderLesson(id) {
 
   $("#lesson").innerHTML = `
     <div class="crumbs"><a href="#learn" data-open-week="${w.week}" data-back-topic="${id}">Week ${w.week}: ${esc(w.title)}</a> · Topic ${w.topics.findIndex((x) => x.id === id) + 1} of ${w.topics.length}</div>
+    ${weekStripHTML(id)}
     <h1>${esc(t.title)}</h1>
     <div class="lesson-meta">
       ${mins ? `<span class="chip accent">${mins} min read</span>` : ""}
@@ -659,6 +663,7 @@ function renderLesson(id) {
       bar.className = "run-bar";
       bar.dataset.lang = lang === "js" ? "js" : "py";
       bar.innerHTML = `${runnable ? `<button type="button" class="btn small" data-run>▶ Run</button>` : ""}
+        ${lang === "py" ? `<button type="button" class="btn small ghost" data-trace title="Watch it run one line at a time, with the variables">👣 Step through</button>` : ""}
         <button type="button" class="btn small ghost" data-edit>${runnable ? "Edit in Playground" : "Try in Playground"}</button>`;
       const out = document.createElement("pre");
       out.className = "run-out";
@@ -666,6 +671,7 @@ function renderLesson(id) {
       pre.after(bar, out);
     }
   });
+  addTermHints($("#lesson .lesson-body"), id);
 }
 
 // Where to offer "Continue where you stopped": only if you're partway through.
@@ -776,6 +782,7 @@ setInterval(() => { if (state.timer.start && currentView === "home") $("#clock")
 
 function renderSetup() {
   $("#startDate").value = state.startDate;
+  $("#zhHints").checked = hintsOn();
   $("#dailyGoal").value = state.dailyGoal;
   const kb = (JSON.stringify(state).length / 1024).toFixed(1);
   const info = $("#storageInfo");
@@ -828,7 +835,7 @@ function showPage() {
     }
     renderLesson(hash);
   } else {
-    currentView = ["home", "learn", "practice", "exams", "exam", "transcript", "session", "review", "play", "log", "setup", "guide"].includes(hash) ? hash : "home";
+    currentView = ["home", "learn", "practice", "exams", "exam", "transcript", "session", "glossary", "review", "play", "log", "setup", "guide"].includes(hash) ? hash : "home";
   }
   if (currentView !== "exam") { examShow = null; examIntro = null; }
   if (currentView !== "lesson") RENDERERS[currentView]();
@@ -840,7 +847,7 @@ function showPage() {
     a.classList.toggle("active", on);
     on ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current");
   });
-  $("#moreBtn").classList.toggle("active", ["exams", "exam", "transcript", "play", "setup", "guide"].includes(currentView));
+  $("#moreBtn").classList.toggle("active", ["exams", "exam", "transcript", "glossary", "play", "setup", "guide"].includes(currentView));
   $("#lessonBar").hidden = currentView !== "lesson";
   document.body.classList.toggle("in-lesson", currentView === "lesson");
   if (currentView !== "lesson") setFocusMode(false);
@@ -906,6 +913,19 @@ document.addEventListener("click", async (ev) => {
     out.hidden = false;
     const code = bar.previousElementSibling.querySelector("code").textContent;
     bar.dataset.lang === "js" ? runJS(code, out) : runPy(code, out);
+    return;
+  }
+  const trBtn = ev.target.closest("[data-trace]");
+  if (trBtn) {
+    const bar = trBtn.closest(".run-bar");
+    openTrace(bar.previousElementSibling.querySelector("code").textContent, bar.nextElementSibling);
+    return;
+  }
+  const trRef = ev.target.closest("[data-trace-ref]");
+  if (trRef) {
+    const [t, n] = trRef.dataset.traceRef.split("#");
+    const x = practiceFor(t)[Number(n)];
+    if (x) openTrace(x.code, trRef.closest(".btn-row") || trRef);
     return;
   }
   const editBtn = ev.target.closest("[data-edit]");
@@ -1329,7 +1349,7 @@ function runJS(code, out, opts = {}) {
     return;
   }
   let finished = false;
-  const stop = (msg) => { worker.terminate(); if (msg) write(msg, "muted"); opts.onDone?.(); opts.onDone = null; };
+  const stop = (msg) => { worker.terminate(); if (msg) write(msg, "muted"); if (!opts.quiet && opts.onDone !== null) addErrorHelp(out); opts.onDone?.(); opts.onDone = null; };
   const hardStop = setTimeout(() => { if (!finished) stop("Stopped after 4 seconds (an infinite loop?)"); }, 4000);
   worker.onmessage = (e) => {
     if (e.data.type === "done") {
@@ -1374,6 +1394,7 @@ function loadPlay() {
   playCode.value = isPy() ? (state.playPy ?? PLAY_EXAMPLE_PY) : (state.playCode ?? PLAY_EXAMPLE);
   playCode.setAttribute("aria-label", isPy() ? "Python code" : "JavaScript code");
   $$("[data-lang-pick]").forEach((b) => b.classList.toggle("ghost", b.dataset.langPick !== state.playLang));
+  $("#playTrace").hidden = !isPy();
 }
 const runPlay = () => (isPy() ? runPy : runJS)(playCode.value, $("#playOut"));
 loadPlay();
@@ -1381,7 +1402,11 @@ window.addEventListener("hashchange", () => { if (location.hash === "#play") loa
 playCode.addEventListener("input", () => { if (isPy()) state.playPy = playCode.value; else state.playCode = playCode.value; save(); });
 playCode.dataset.run = "play";   // Ctrl+Enter runs it (see the code editor keys below)
 $("#playRun").addEventListener("click", runPlay);
-$("#playClear").addEventListener("click", () => ($("#playOut").textContent = ""));
+$("#playClear").addEventListener("click", () => {
+  $("#playOut").textContent = "";
+  $("#playOut").nextElementSibling?.classList.contains("err-help") && $("#playOut").nextElementSibling.remove();
+});
+$("#playTrace").addEventListener("click", () => openTrace(playCode.value, $("#playTraceAnchor")));
 $("#playReset").addEventListener("click", () => {
   if (isPy()) state.playPy = null; else state.playCode = null;
   save(); loadPlay();
@@ -1459,7 +1484,7 @@ function runPy(code, out, opts = {}) {
   out.hidden = false;
   out.textContent = "";
   out._data = [];
-  const finish = () => { opts.onDone?.(); opts.onDone = null; };
+  const finish = () => { if (!opts.quiet && opts.onDone !== null) addErrorHelp(out); opts.onDone?.(); opts.onDone = null; };
   const write = (text, cls) => {
     if (String(text).startsWith("@@")) { out._data.push(...String(text).split("\n")); return; }
     const line = document.createElement("div");
@@ -1516,6 +1541,311 @@ function runPy(code, out, opts = {}) {
     }
   };
   w.postMessage(code);
+}
+
+// ---- What an error message means, in plain words (Python, JavaScript and SQL) ----
+const ERR_ZH = {
+  NameError: "名称错误", TypeError: "类型错误", ValueError: "值错误", IndexError: "索引错误", KeyError: "键错误",
+  AttributeError: "属性错误", ZeroDivisionError: "除以零", SyntaxError: "语法错误", IndentationError: "缩进错误",
+  UnboundLocalError: "局部变量还没赋值", RecursionError: "递归太深", ModuleNotFoundError: "找不到模块", ImportError: "导入错误",
+  EOFError: "没有输入", AssertionError: "断言失败", FileNotFoundError: "找不到文件", ReferenceError: "引用错误",
+  RangeError: "范围错误", OperationalError: "SQL 执行错误", IntegrityError: "违反数据约束", StopIteration: "迭代结束",
+  OverflowError: "数值溢出", TabError: "缩进混用了 Tab",
+};
+// [error type, pattern in the message (or null), explanation]. The first match wins.
+const ERR_HELP = [
+  ["NameError", /name '(.+?)' is not defined/, (m) => `Python doesn't know the name <code>${esc(m[1])}</code>. Check the spelling (capitals matter), and make sure it's created (assigned, defined or imported) <i>before</i> this line runs. Text needs quotes: <code>"${esc(m[1])}"</code>.`],
+  ["UnboundLocalError", null, () => `You assign to this variable somewhere in the function, so Python treats it as a new local variable, but you used it before that assignment. Pass the value in as a parameter (or return a new value) instead.`],
+  ["TypeError", /can only concatenate str \(not "(\w+)"\) to str/, (m) => `You used <code>+</code> to join text and ${["int", "float"].includes(m[1]) ? "a number" : `a <code>${esc(m[1])}</code>`}. Convert it first with <code>str(…)</code>, or use an f-string: <code>f"total: {n}"</code>.`],
+  ["TypeError", /unsupported operand type\(s\) for (.+?): '(\w+)' and '(\w+)'/, (m) => `<code>${esc(m[1])}</code> doesn't work between <code>${esc(m[2])}</code> and <code>${esc(m[3])}</code> values. Often one of them is text from <code>input()</code> (convert with <code>int()</code>) or <code>None</code> from a function that forgot to <code>return</code>.`],
+  ["TypeError", /'NoneType' object is not (subscriptable|iterable)/, () => `You used <code>None</code> as if it were a list. A function probably didn't <code>return</code> anything (it returns <code>None</code>), or you saved the result of <code>.sort()</code>/<code>.append()</code>, which return <code>None</code>.`],
+  ["TypeError", /'(\w+)' object is not callable/, (m) => `You put <code>( )</code> after a <code>${esc(m[1])}</code> value, as if it were a function. Did a variable reuse a function's name (e.g. <code>list = [...]</code>, then <code>list(…)</code>)?`],
+  ["TypeError", /missing (\d+) required positional argument/, () => `The function needs more arguments than you gave it. Compare the call with its <code>def</code> line. For a method, did you forget <code>self</code>, or call it on the class instead of an object?`],
+  ["TypeError", /takes (\d+) positional arguments? but (\d+) (were|was) given/, (m) => `You called the function with ${esc(m[2])} arguments but it accepts ${esc(m[1])}. In a class, every method needs <code>self</code> as its first parameter.`],
+  ["TypeError", /'(\w+)' object is not iterable/, (m) => `<code>for</code> (or <code>list()</code>, <code>in</code>…) needs a collection, but this is a single <code>${esc(m[1])}</code> value. To repeat n times use <code>range(n)</code>.`],
+  ["TypeError", /'(\w+)' object does not support item assignment/, (m) => `A <code>${esc(m[1])}</code> value can't be changed in place (it's immutable). Build a new one instead, e.g. <code>s = s[:i] + "x" + s[i+1:]</code>.`],
+  ["TypeError", /(\S+) is not a function/, (m) => `<code>${esc(m[1])}</code> isn't a function, so you can't call it with <code>( )</code>. Check the spelling of the method name, and what the variable really holds (<code>console.log(typeof …)</code>).`],
+  ["TypeError", /Cannot read propert(?:y|ies) of (undefined|null)(?: \(reading '(.+?)'\))?/, (m) => `You used <code>.${esc(m[2] || "something")}</code> on a value that is <code>${m[1]}</code>. The variable was never set, a function returned nothing, or <code>querySelector</code> found no element.`],
+  ["TypeError", /Assignment to constant variable/, () => `A <code>const</code> can't be given a new value. Use <code>let</code> if it needs to change.`],
+  ["TypeError", null, () => `You used a value of the wrong <b>type</b> for this operation (e.g. text where a number was needed). Print the values and <code>type(…)</code> just before this line to see what they really are.`],
+  ["ValueError", /invalid literal for int\(\) with base 10: (.+)/, (m) => `<code>int()</code> got ${esc(m[1])}, which isn't a whole number. Check the text first (<code>s.isdigit()</code>) or use <code>try</code>/<code>except ValueError</code>.`],
+  ["ValueError", /too many values to unpack|not enough values to unpack/, () => `The number of variables on the left doesn't match the number of items on the right, as in <code>a, b = [1, 2, 3]</code>.`],
+  ["ValueError", null, () => `The type is right but the <b>value</b> isn't allowed here, e.g. <code>int("abc")</code> or <code>list.remove(x)</code> when x isn't in the list.`],
+  ["IndexError", null, () => `You asked for a position that doesn't exist. A list of length n has positions <code>0</code> to <code>n-1</code>, so <code>xs[len(xs)]</code> is one too far. Check loop ranges and empty lists.`],
+  ["KeyError", /(.+)/, (m) => `The key ${esc(m[1])} isn't in the dictionary. Check its spelling and type (<code>1</code> and <code>"1"</code> are different keys), or use <code>d.get(key)</code> / <code>if key in d</code>.`],
+  ["AttributeError", /'NoneType' object has no attribute '(.+?)'/, (m) => `You called <code>.${esc(m[1])}</code> on <code>None</code>. The value before the dot came from a function that returned nothing, or from a method like <code>.sort()</code> that changes a list and returns <code>None</code>.`],
+  ["AttributeError", /'(\w+)' object has no attribute '(.+?)'/, (m) => `A <code>${esc(m[1])}</code> value has no <code>.${esc(m[2])}</code>. Check the spelling, and that the value really is the type you think (<code>print(type(x))</code>). <code>dir(x)</code> lists what it does have.`],
+  ["ZeroDivisionError", null, () => `You divided by zero (or used <code>%</code> with zero). Check the divisor first, e.g. an average of an empty list: <code>if len(xs) == 0: …</code>.`],
+  ["IndentationError", null, () => `The spaces at the start of a line are wrong. After a line ending in <code>:</code>, the block must be indented (4 spaces), and every line in a block must line up.`],
+  ["TabError", null, () => `The indentation mixes tabs and spaces. Use spaces only (this site's editors insert 4 spaces for Tab).`],
+  ["SyntaxError", /unterminated string|EOL while scanning|Invalid or unexpected token|unterminated/i, () => `A quote is missing: every string needs a closing <code>"</code> or <code>'</code> on the same line.`],
+  ["SyntaxError", /expected ':'/, () => `A colon <code>:</code> is missing at the end of an <code>if</code>, <code>for</code>, <code>while</code>, <code>def</code> or <code>class</code> line.`],
+  ["SyntaxError", /was never closed|missing \) after argument list|Unexpected end of input|unexpected EOF/i, () => `A bracket <code>( [ {</code> is opened but never closed. Count them on this line and the line above.`],
+  ["SyntaxError", /near "(.+?)": syntax error/, (m) => `The SQL can't be read near <code>${esc(m[1])}</code>. Check commas between columns, quotes around text, and the order SELECT … FROM … WHERE … GROUP BY … ORDER BY.`],
+  ["SyntaxError", null, () => `Python (or JavaScript) couldn't even read the code, so nothing ran. Look at the line it points to <i>and the line above</i>: a missing <code>:</code>, bracket, quote or comma, or <code>=</code> where <code>==</code> was meant.`],
+  ["RecursionError", null, () => `A function called itself too many times. The base case is missing, or the recursive call doesn't move towards it (e.g. <code>f(n)</code> instead of <code>f(n - 1)</code>).`],
+  ["RangeError", /Maximum call stack/, () => `A function called itself too many times. The base case is missing, or the recursive call doesn't move towards it.`],
+  ["RangeError", null, () => `A number is outside what's allowed here, e.g. a negative array length or <code>toFixed(200)</code>.`],
+  ["ReferenceError", /Cannot access '(.+?)' before initialization/, (m) => `<code>${esc(m[1])}</code> is used before its <code>let</code>/<code>const</code> line. Move the declaration up.`],
+  ["ReferenceError", /(\S+) is not defined/, (m) => `JavaScript doesn't know <code>${esc(m[1])}</code>. Check the spelling (capitals matter) and that it's declared with <code>let</code>, <code>const</code> or <code>function</code> where this code can see it. Text needs quotes.`],
+  ["ModuleNotFoundError", /No module named '(.+?)'/, (m) => `<code>${esc(m[1])}</code> isn't available here. In the browser you have Python's standard library (math, random, json, sqlite3…); other packages need <code>pip install</code> on your own computer.`],
+  ["EOFError", null, () => `<code>input()</code> can't ask you anything on this website. Replace it with a fixed value, e.g. <code>name = "Ana"</code>.`],
+  ["AssertionError", null, () => `An <code>assert</code> failed: the code checked something it expected to be true, and it wasn't. Print the values in the assert to see why.`],
+  ["FileNotFoundError", null, () => `That file doesn't exist here. Check the name and folder; in the browser Python has its own, almost empty, file system.`],
+  ["OperationalError", /no such table: (\S+)/, (m) => `There's no table called <code>${esc(m[1])}</code>. Check the spelling, or create it first.`],
+  ["OperationalError", /no such column: (\S+)/, (m) => `There's no column <code>${esc(m[1])}</code>. Check the spelling, and which table it's in (use <code>table.column</code> in joins). Text values need quotes: <code>'Ana'</code>.`],
+  ["OperationalError", /near "(.+?)": syntax error/, (m) => `The SQL can't be read near <code>${esc(m[1])}</code>. Check commas between columns, quotes around text, and the order SELECT … FROM … WHERE … GROUP BY … ORDER BY.`],
+  ["OperationalError", null, () => `The database couldn't run this SQL. Check table and column names, commas and quotes.`],
+  ["IntegrityError", null, () => `The data breaks a rule of the table: a duplicate value in a UNIQUE or PRIMARY KEY column, a missing NOT NULL value, or a FOREIGN KEY that points nowhere.`],
+];
+
+// Find the error type and message in an error's text (the last line of a Python traceback, or a JavaScript message).
+function parseError(text) {
+  const lines = String(text || "").trim().split("\n").map((l) => l.trim()).filter(Boolean).reverse();
+  for (const l of lines) {
+    const m = l.replace(/^Uncaught /, "").match(/^(?:[\w.]+\.)?(\w+(?:Error|Exception)|StopIteration)\b:?\s*(.*)$/);
+    if (m) return { type: m[1], msg: m[2] };
+  }
+  if (/syntax error/i.test(text)) return { type: "SyntaxError", msg: String(text) };   // sqlite's own wording
+  return null;
+}
+function errorHelpHTML(text) {
+  const e = parseError(text);
+  if (!e) return "";
+  for (const [type, re, say] of ERR_HELP) {
+    if (type !== e.type) continue;
+    const m = re ? e.msg.match(re) : [];
+    if (m) return `<div class="err-help"><b>💡 What this means</b> <span class="small muted">${esc(e.type)}${ERR_ZH[e.type] ? ` · ${ERR_ZH[e.type]}` : ""}</span><div>${say(m)}</div></div>`;
+  }
+  return "";
+}
+// After a Run: explain the error under the output, if there was one.
+function addErrorHelp(out) {
+  const err = [...out.querySelectorAll(".err")].map((x) => x.textContent).join("\n");
+  out.nextElementSibling?.classList.contains("err-help") && out.nextElementSibling.remove();
+  const html = err && !out.querySelector(".load-fail") ? errorHelpHTML(err) : "";
+  if (html) out.insertAdjacentHTML("afterend", html);
+}
+
+// ---- Step through: watch Python run one line at a time (like a debugger) ----
+// The code runs under sys.settrace, which records every line, call and return with the variables at that moment.
+const TRACE_PY = String.raw`import sys, json, types, builtins
+_SRC = __SRC__
+_MAX = 300
+_out = []
+_steps = []
+class _W:
+    def write(self, s): _out.append(s); return len(s)
+    def flush(self): pass
+class _TooLong(Exception): pass
+def _rep(v):
+    if isinstance(v, types.FunctionType): return "function " + v.__name__ + "()"
+    if isinstance(v, type): return "class " + v.__name__
+    try: r = repr(v)
+    except Exception: r = "<" + type(v).__name__ + ">"
+    return r if len(r) <= 70 else r[:67] + "..."
+def _vars(fr):
+    out = {}
+    for k, v in list(fr.f_locals.items()):
+        if k.startswith("__") or isinstance(v, types.ModuleType): continue
+        out[k] = _rep(v)
+    return out
+def _stack(fr):
+    st = []
+    while fr is not None and fr.f_code.co_filename == "<learner>":
+        st.append(fr); fr = fr.f_back
+    st.reverse()
+    return [[("main" if f.f_code.co_name == "<module>" else f.f_code.co_name), _vars(f)] for f in st]
+_raising = set()
+def _tr(fr, ev, arg):
+    if fr.f_code.co_filename != "<learner>": return None
+    top = fr.f_code.co_name == "<module>"
+    if ev == "call" and top: return _tr
+    if ev in ("line", "call", "return", "exception"):
+        if len(_steps) >= _MAX: raise _TooLong()
+        if ev == "line": _raising.discard(id(fr))
+        e = ev
+        if ev == "return":
+            e = "end" if top else ("raise" if id(fr) in _raising else "return")
+            _raising.discard(id(fr))
+        s = {"l": fr.f_lineno, "e": e, "f": _stack(fr), "o": sum(len(x) for x in _out)}
+        if e == "return": s["r"] = _rep(arg)
+        if ev == "exception":
+            _raising.add(id(fr))
+            s["x"] = arg[0].__name__ + ": " + str(arg[1])
+        _steps.append(s)
+    return _tr
+_res = {"error": None, "cut": False}
+try:
+    _code = compile(_SRC, "<learner>", "exec")
+except SyntaxError as e:
+    _res["error"] = "SyntaxError: " + str(e.msg) + " (line " + str(e.lineno) + ")"
+    _code = None
+if _code is not None:
+    _real = sys.stdout
+    sys.stdout = _W()
+    sys.settrace(_tr)
+    try:
+        exec(_code, {"__name__": "__main__", "__builtins__": builtins})
+    except _TooLong:
+        _res["cut"] = True
+    except BaseException as e:
+        _res["error"] = type(e).__name__ + ": " + str(e)
+    finally:
+        sys.settrace(None)
+        sys.stdout = _real
+_res["steps"] = _steps
+_res["out"] = "".join(_out)
+print("@@TRACE" + json.dumps(_res))
+`;
+const TRACE_MAX = 300;
+
+function traceRun(code, done) {
+  const out = document.createElement("div");
+  runPy(TRACE_PY.replace("__SRC__", () => JSON.stringify(code)), out, {
+    quiet: true,
+    onDone: () => {
+      const line = (out._data || []).find((l) => l.startsWith("@@TRACE"));
+      if (line) { try { done(JSON.parse(line.slice(7))); return; } catch (e) {} }
+      const err = [...out.querySelectorAll(".err, .muted")].map((x) => x.textContent).join("\n");
+      done({ fail: err || "Python couldn't run this code." });
+    },
+  });
+}
+
+// Open (or reopen) a step-through panel right after `anchor`.
+function openTrace(code, anchor) {
+  let box = anchor.nextElementSibling;
+  if (!box || !box.classList.contains("trace")) {
+    box = document.createElement("div");
+    box.className = "trace card";
+    box.tabIndex = -1;
+    anchor.after(box);
+  }
+  box._code = code;
+  box.innerHTML = `<div class="trace-head"><b>👣 Step through</b><span class="small muted">Loading Python and running your code…</span>
+    <button type="button" class="linkish small" data-tr="close">Close</button></div>`;
+  box.scrollIntoView({ block: "nearest", behavior: "smooth" });
+  traceRun(code, (data) => {
+    box._t = { data, i: 0, lines: code.replace(/\n$/, "").split("\n") };
+    if (data.fail || !data.steps?.length) {
+      box.innerHTML = `<div class="trace-head"><b>👣 Step through</b><button type="button" class="linkish small" data-tr="close">Close</button></div>
+        <div class="trace-what bad">${esc(data.fail || data.error || "Nothing to show: the code has no lines to run.")}</div>${data.error ? errorHelpHTML(data.error, "py") : ""}`;
+      return;
+    }
+    // A final step that shows the end result.
+    const last = data.steps[data.steps.length - 1];
+    if (last.e !== "end") data.steps.push({ ...last, e: "end", o: data.out.length });
+    drawTrace(box);
+    box.focus({ preventScroll: true });
+  });
+}
+
+// Which variables changed since the step before (in the same function call).
+function traceChanged(steps, i) {
+  const cur = steps[i], prev = steps[i - 1];
+  if (!prev) return {};
+  const depth = cur.f.length - 1;
+  const before = prev.f[depth]?.[1] || null;
+  const now = cur.f[depth][1];
+  const ch = {};
+  if (!before || prev.f.length !== cur.f.length || prev.f[depth][0] !== cur.f[depth][0]) return ch;
+  for (const [k, v] of Object.entries(now)) if (before[k] !== v) ch[k] = before[k] === undefined ? "new" : before[k];
+  return ch;
+}
+
+function drawTrace(box) {
+  const { data, i, lines } = box._t;
+  const steps = data.steps;
+  const s = steps[i];
+  const prev = steps[i - 1];
+  const top = s.f[s.f.length - 1];
+  const ch = traceChanged(steps, i);
+  const fname = (fr) => (fr[0] === "main" ? "main program" : `${fr[0]}()`);
+  const args = (fr) => Object.entries(fr[1]).map(([k, v]) => `${k}=${v}`).join(", ");
+  let what;
+  if (s.e === "line") what = `Line <b>${s.l}</b> runs next${s.f.length > 1 ? ` (inside <code>${esc(top[0])}()</code>)` : ""}.`;
+  else if (s.e === "call") what = `Calling <code>${esc(top[0])}(${esc(args(top))})</code>: Python jumps into the function.`;
+  else if (s.e === "return") what = `<code>${esc(top[0])}()</code> returns <code>${esc(s.r)}</code> and goes back to where it was called.`;
+  else if (s.e === "exception") what = `Line <b>${s.l}</b> raised <b>${esc(s.x)}</b>.`;
+  else if (s.e === "raise") what = `<code>${esc(top[0])}()</code> stops here because of the error, which goes up to the code that called it.`;
+  else what = data.error ? `The program <b>stopped with an error</b>: ${esc(data.error)}` : data.cut ? `Stopped after ${TRACE_MAX} steps (a very long loop?).` : `The program <b>finished</b>.`;
+  const changed = Object.entries(ch).map(([k, was]) => was === "new" ? `<code>${esc(k)}</code> is now <code>${esc(top[1][k])}</code>` : `<code>${esc(k)}</code> changed from <code>${esc(was)}</code> to <code>${esc(top[1][k])}</code>`);
+  const lastRan = prev && prev.e !== "call" && prev.f.length === s.f.length ? prev.l : null;
+  box.innerHTML = `<div class="trace-head"><b>👣 Step through</b><span class="small muted">The arrow ➜ is the line that runs next; the green line just ran.</span>
+      <button type="button" class="linkish small" data-tr="close">Close</button></div>
+    <div class="trace-grid">
+      <ol class="trace-code" aria-label="The code">${lines.map((ln, k) => `<li class="${k + 1 === s.l && s.e !== "end" ? "now" : ""} ${k + 1 === lastRan && s.e === "line" ? "ran" : ""}"><span class="ln" aria-hidden="true">${k + 1 === s.l && s.e !== "end" ? "➜" : k + 1}</span><code>${esc(ln) || " "}</code></li>`).join("")}</ol>
+      <div class="trace-side">
+        <div class="trace-what ${s.e === "exception" || (s.e === "end" && data.error) ? "bad" : ""}" aria-live="polite">${what}${changed.length && s.e === "line" ? `<div class="small">${changed.join(" · ")}</div>` : ""}</div>
+        ${s.e === "end" && data.error ? errorHelpHTML(data.error, "py") : ""}
+        <div class="trace-frames">${s.f.map((fr, d) => `<div class="tf ${d === s.f.length - 1 ? "cur" : ""}"><div class="tf-name">${d ? `${esc(fname(fr))}` : "Variables"}</div>
+          ${Object.keys(fr[1]).length ? `<table>${Object.entries(fr[1]).map(([k, v]) => `<tr class="${d === s.f.length - 1 && ch[k] ? "chg" : ""}"><th>${esc(k)}</th><td><code>${esc(v)}</code></td></tr>`).join("")}</table>` : `<div class="small muted">none yet</div>`}</div>`).join("")}</div>
+        <div class="panel-title">Output so far</div>
+        <pre class="trace-out">${esc(data.out.slice(0, s.o)) || '<span class="muted">(nothing printed yet)</span>'}</pre>
+      </div>
+    </div>
+    <div class="trace-ctrl">
+      <button type="button" class="btn small ghost" data-tr="first" ${i === 0 ? "disabled" : ""} aria-label="First step">⏮</button>
+      <button type="button" class="btn small ghost" data-tr="prev" ${i === 0 ? "disabled" : ""}>◀ Back</button>
+      <input type="range" min="0" max="${steps.length - 1}" value="${i}" aria-label="Step">
+      <span class="small muted">Step ${i + 1} of ${steps.length}</span>
+      <button type="button" class="btn small" data-tr="next" ${i === steps.length - 1 ? "disabled" : ""}>Next ▶</button>
+      <button type="button" class="btn small ghost" data-tr="last" ${i === steps.length - 1 ? "disabled" : ""} aria-label="Last step">⏭</button>
+    </div>`;
+}
+function traceGo(box, i) {
+  if (!box._t) return;
+  box._t.i = Math.max(0, Math.min(box._t.data.steps.length - 1, i));
+  const focusWas = document.activeElement?.dataset?.tr;
+  drawTrace(box);
+  const again = focusWas && box.querySelector(`[data-tr="${focusWas}"]:not([disabled])`);
+  (again || box).focus({ preventScroll: true });
+}
+document.addEventListener("click", (ev) => {
+  const b = ev.target.closest("[data-tr]");
+  if (!b) return;
+  const box = b.closest(".trace");
+  const t = box._t;
+  const act = b.dataset.tr;
+  if (act === "close") { box.remove(); return; }
+  if (!t) return;
+  traceGo(box, act === "first" ? 0 : act === "last" ? t.data.steps.length - 1 : t.i + (act === "next" ? 1 : -1));
+});
+document.addEventListener("input", (ev) => {
+  if (ev.target.type === "range" && ev.target.closest(".trace")) traceGo(ev.target.closest(".trace"), Number(ev.target.value));
+});
+// ← → step while the panel has focus (instead of changing the lesson).
+document.addEventListener("keydown", (ev) => {
+  const box = ev.target.closest?.(".trace");
+  if (!box || !box._t || (ev.key !== "ArrowLeft" && ev.key !== "ArrowRight") || ev.target.type === "range") return;
+  ev.preventDefault();
+  ev.stopPropagation();
+  traceGo(box, box._t.i + (ev.key === "ArrowRight" ? 1 : -1));
+}, true);
+
+// ---- Compare your code with the solution, line by line ----
+function diffLines(a, b) {
+  const A = a.replace(/\s+$/, "").split("\n").map((l) => l.replace(/\s+$/, ""));
+  const B = b.replace(/\s+$/, "").split("\n").map((l) => l.replace(/\s+$/, ""));
+  const n = A.length, m = B.length;
+  const L = Array.from({ length: n + 1 }, () => new Array(m + 1).fill(0));   // longest common subsequence table
+  for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--) L[i][j] = A[i] === B[j] ? L[i + 1][j + 1] + 1 : Math.max(L[i + 1][j], L[i][j + 1]);
+  const out = [];
+  let i = 0, j = 0;
+  while (i < n || j < m) {
+    if (i < n && j < m && A[i] === B[j]) { out.push([" ", A[i]]); i++; j++; }
+    else if (j < m && (i === n || L[i][j + 1] >= L[i + 1][j])) out.push(["+", B[j++]]);
+    else out.push(["-", A[i++]]);
+  }
+  return out;
+}
+function diffHTML(mine, solution) {
+  const rows = diffLines(mine, solution);
+  const same = rows.filter((r) => r[0] === " ").length;
+  return `<p class="small muted" style="margin:.4rem 0">${same} line${same === 1 ? "" : "s"} the same ·
+      <span class="d-del">− only in yours</span> · <span class="d-add">+ only in the solution</span>. Different code can be right too: what matters is that the tests pass.</p>
+    <pre class="diff"><code>${rows.map(([k, l]) => `<span class="${k === "+" ? "d-add" : k === "-" ? "d-del" : ""}">${k} ${esc(l)}</span>`).join("\n")}</code></pre>`;
 }
 
 // ---- Guide page ----
@@ -1582,6 +1912,23 @@ Some quiz questions start with 🤖 **AI-written code**. They show a short progr
 a bug, a security hole, a wrong output, a slow algorithm. Finding it is exactly the skill you need to check AI code for real.
 They appear in lesson quizzes and exams, and **AI code review** on the Exams page gives you 10 at a time.
 
+### Understanding code: step through, error help, glossary
+
+- **👣 Step through** (on Python examples in lessons, in the Playground, in Python exercises, and after a *predict the output* exercise)
+  runs the code one line at a time. The arrow ➜ is the line that runs next, the green line has just run, and you see every variable
+  (changed ones highlighted), each function call and return, and the output so far. Use **Next / Back**, the slider, or **←/→**.
+- **💡 What this means**: when code fails, a plain explanation of the error appears under the message (with its Chinese name),
+  saying what usually causes it and what to check.
+- **▶ Run** in Python and JavaScript exercises shows what your code prints, without the tests. Add a line like \`print(my_function(3))\` to try your function.
+- **Compare with your code** (in *Show solution*) puts your code and the solution side by side, line by line.
+- **📖 Glossary · 术语表**: ${typeof GLOSSARY !== "undefined" ? GLOSSARY.length : 200} programming words in English and Chinese, with a short explanation and the lesson that teaches each.
+  In lessons, these words are underlined the first time they appear: tap (or point at) one to see it. Turn this off in Setup.
+
+### ☀️ Daily challenge
+
+Today shows **3 quick questions** a day from topics you've studied: lesson-quiz questions (one from your mistakes notebook, if you have any)
+and one glossary word. Finish them every day to grow your 🔥 streak.
+
 ### Grades and the transcript
 
 Every exam gets a grade: **A** 90%+, **B** 80%+ (the pass mark), **C** 70%+, **D** 60%+, **F** below.
@@ -1604,6 +1951,7 @@ plus the mid-term and final, your average and your **GPA**. Pass the final and y
 | **Practice** | Every exercise, what you've solved, next unsolved |
 | **Exams** | Week exams, mid-term, final, AI code review, scores over time, mistakes notebook |
 | **Transcript** | Your grades (A–F), GPA and certificate |
+| **Glossary · 术语表** | Programming words in English and Chinese, with explanations |
 | **Review** | Spaced-repetition flashcards (1, 3, 7, 14, 30, 60 days) |
 | **Playground** | Run your own Python or JavaScript |
 | **Daily log** | Your journal: hours, what you learned, struggles, code links, notes |
@@ -1713,6 +2061,8 @@ function practiceCard(id, x, n) {
     ${field}
     <div class="btn-row p-actions">
       <button type="button" class="btn small" data-p="check">Check${editable ? `<span class="kbd-hint"> (Ctrl+Enter)</span>` : ""}</button>
+      ${["py", "js"].includes(x.type) ? `<button type="button" class="btn small ghost" data-p="run" title="Run your code and see what it prints, without the tests">▶ Run</button>` : ""}
+      ${x.type === "py" ? `<button type="button" class="btn small ghost" data-p="trace" title="Watch your code run one line at a time">👣 Step through</button>` : ""}
       ${(x.hints || []).length ? `<button type="button" class="btn small ghost" data-p="hint" ${hintsShown >= x.hints.length ? "disabled" : ""}>Hint (${x.hints.length - hintsShown} left)</button>` : ""}
       <button type="button" class="btn small ghost" data-p="solution">Show solution</button>
       ${editable ? `<button type="button" class="btn small ghost" data-p="reset">Start over</button>` : ""}
@@ -1734,6 +2084,16 @@ function practiceAction(btn) {
   const p = (state.practice[key] = state.practice[key] || {});
   const what = btn.dataset.p;
   if (what === "check") checkPractice(card);
+  if (what === "run") {
+    const code = card.querySelector(".p-code").value;
+    const res = card.querySelector(".p-result");
+    res.innerHTML = `<div class="small muted" style="margin-top:.6rem">What your code prints (no tests yet: press <b>Check</b> for those)</div><pre class="run-out p-out"></pre>`;
+    const out = res.querySelector(".p-out");
+    (x.type === "js" ? runJS : runPy)(code, out, { onDone: () => {
+      if (out.textContent === "(no output)") out.insertAdjacentHTML("afterend", `<p class="small muted">Nothing printed. To try your function, add a line that calls it, e.g. <code>${x.type === "js" ? "console.log(myFunction(3))" : "print(my_function(3))"}</code>.</p>`);
+    } });
+  }
+  if (what === "trace") openTrace(card.querySelector(".p-code").value, card.querySelector(".p-actions"));
   if (what === "hint") {
     p.hints = Math.min((p.hints || 0) + 1, x.hints.length);
     save();
@@ -1759,7 +2119,10 @@ function practiceAction(btn) {
       ${x.solution ? `<pre data-lang="${lang}"><code>${esc(x.solution)}</code></pre>
         <div class="btn-row" style="margin:0 0 .6rem"><button type="button" class="btn small ghost" data-p="use">Put it in the editor</button></div>` : ""}
       ${x.answer !== undefined ? `<pre><code>${esc(x.answer)}</code></pre>` : ""}
-      ${x.explain ? `<div class="p-explain">${renderMarkdown(x.explain)}</div>` : ""}`;
+      ${x.explain ? `<div class="p-explain">${renderMarkdown(x.explain)}</div>` : ""}
+      ${x.solution && p.code && p.code.trim() && p.code.trim() !== x.solution.trim() && p.code.trim() !== (x.starter || "").trim()
+        ? `<details class="diff-box"><summary>Compare with your code</summary>${diffHTML(p.code, x.solution)}</details>` : ""}
+      ${x.type === "predict" && x.lang === "py" ? `<div class="btn-row" style="margin:.6rem 0 0"><button type="button" class="btn small ghost" data-trace-ref="${esc(key)}">👣 Watch it run, step by step</button></div>` : ""}`;
     box.hidden = false;
     btn.textContent = "Hide solution";
   }
@@ -1822,8 +2185,9 @@ function checkPractice(card) {
     const mine = normOut(code).split("\n"), want = normOut(x.answer).split("\n");
     const ok = normOut(code) === normOut(x.answer);
     const right = want.filter((l, i) => mine[i] === l).length;
-    res.innerHTML = ok ? `<div class="p-verdict ok">✓ Exactly right!</div><div class="p-explain">${renderMarkdown(x.explain)}</div>`
-      : `<div class="p-verdict bad">Not quite: ${right} of ${want.length} line${want.length === 1 ? "" : "s"} match${mine.length !== want.length ? ` (the program prints ${want.length} line${want.length === 1 ? "" : "s"}, you wrote ${mine.filter(Boolean).length})` : ""}. Trace the code line by line on paper.</div>`;
+    const watch = x.lang === "py" && code.trim() ? `<div class="btn-row" style="margin:.6rem 0 0"><button type="button" class="btn small ghost" data-trace-ref="${esc(key)}">👣 Watch it run, step by step</button></div>` : "";
+    res.innerHTML = ok ? `<div class="p-verdict ok">✓ Exactly right!</div><div class="p-explain">${renderMarkdown(x.explain)}</div>${watch}`
+      : `<div class="p-verdict bad">Not quite: ${right} of ${want.length} line${want.length === 1 ? "" : "s"} match${mine.length !== want.length ? ` (the program prints ${want.length} line${want.length === 1 ? "" : "s"}, you wrote ${mine.filter(Boolean).length})` : ""}. Trace the code line by line on paper.</div>${watch.replace("👣 Watch it run, step by step", "Stuck? 👣 Watch it run (this shows the answer)")}`;
     if (code.trim()) recordPractice(card, ok, want.length, right);
     return;
   }
@@ -1858,7 +2222,7 @@ function checkPractice(card) {
       clearTimeout(timer);
       const box = res.querySelector(".p-checks");
       box.classList.remove("small", "muted");
-      if (ev.data.error) { box.innerHTML = `<div class="p-verdict bad">Your code has an error: <code>${esc(ev.data.error)}</code></div>`; recordPractice(card, false, 1, 0); return; }
+      if (ev.data.error) { box.innerHTML = `<div class="p-verdict bad">Your code has an error: <code>${esc(ev.data.error)}</code></div>${errorHelpHTML(ev.data.error)}`; recordPractice(card, false, 1, 0); return; }
       const rows = ev.data.results;
       const okCount = rows.filter((r) => r[1]).length;
       box.innerHTML = verdict(okCount === rows.length, okCount, rows.length) + resultList(rows);
@@ -1886,7 +2250,7 @@ function checkPractice(card) {
     const err = data.find((l) => l.startsWith("@@E ")) || (runnerErr && "@@E " + JSON.stringify(runnerErr.replace(/^Uncaught /, "")));
     if (x.type === "sql") {
       const line = data.find((l) => l.startsWith("@@SQL "));
-      if (!line) { box.innerHTML = `<div class="p-verdict bad">${err ? `Your SQL has an error: <code>${esc(JSON.parse(err.slice(4)))}</code>` : "The query didn't finish."}</div>`; if (err) recordPractice(card, false, 1, 0); return; }
+      if (!line) { box.innerHTML = `<div class="p-verdict bad">${err ? `Your SQL has an error: <code>${esc(JSON.parse(err.slice(4)))}</code>` : "The query didn't finish."}</div>${err ? errorHelpHTML(JSON.parse(err.slice(4))) : ""}`; if (err) recordPractice(card, false, 1, 0); return; }
       const r = JSON.parse(line.slice(6));
       const table = r.cols.length ? `<div class="table-wrap"><table><thead><tr>${r.cols.map((c) => `<th>${esc(c)}</th>`).join("")}</tr></thead><tbody>${
         r.rows.map((row) => `<tr>${row.map((v) => `<td>${esc(v === null ? "NULL" : v)}</td>`).join("")}</tr>`).join("")}</tbody></table></div>
@@ -1899,7 +2263,7 @@ function checkPractice(card) {
     }
     const rows = data.filter((l) => l.startsWith("@@R ")).map((l) => JSON.parse(l.slice(4)));
     if (err && !rows.length) {
-      box.innerHTML = `<div class="p-verdict bad">Your code has an error: <code>${esc(JSON.parse(err.slice(4)))}</code></div>`;
+      box.innerHTML = `<div class="p-verdict bad">Your code has an error: <code>${esc(JSON.parse(err.slice(4)))}</code></div>${errorHelpHTML(JSON.parse(err.slice(4)))}`;
       recordPractice(card, false, x.tests.length, 0);
       if (runnerErr) out.remove();
     } else if (!rows.length) {
@@ -2035,6 +2399,7 @@ const PAGES = [
   ["exams", "Exams", "Week exams, mid-term, final and your mistakes notebook"],
   ["transcript", "Transcript", "Your grades, GPA and certificate"],
   ["session", "Practice session", "One exercise at a time"],
+  ["glossary", "Glossary · 术语表", "Programming words in English and Chinese"],
   ["review", "Review", "Spaced-repetition flashcards"],
   ["play", "Playground", "Run Python or JavaScript"],
   ["log", "Daily log", "Your study journal"],
@@ -2053,12 +2418,14 @@ function jumpItems(q) {
   }
   const words = q.split(/\s+/);
   const match = (x) => words.every((w) => (x.title + " " + x.sub + " " + x.id).toLowerCase().includes(w));
-  return [...pages.filter(match), ...lessons.filter(match)].slice(0, 12);
+  const terms = GLOSS.filter((g) => [g.term, g.zh, ...g.alts].some((s) => s.toLowerCase().includes(q)))
+    .map((g) => ({ id: "glossary", title: g.term, sub: `Glossary · ${g.zh}`, term: g.term }));
+  return [...pages.filter(match), ...lessons.filter(match), ...terms.slice(0, 4)].slice(0, 14);
 }
 function drawJump() {
   const items = jumpItems($("#jumpInput").value);
   jumpSel = Math.min(jumpSel, Math.max(0, items.length - 1));
-  $("#jumpList").innerHTML = items.length ? items.map((x, i) => `<a href="#${x.id}" role="option" class="${i === jumpSel ? "sel" : ""}" aria-selected="${i === jumpSel}">
+  $("#jumpList").innerHTML = items.length ? items.map((x, i) => `<a href="#${x.id}" ${x.term ? `data-gl-term="${esc(x.term)}"` : ""} role="option" class="${i === jumpSel ? "sel" : ""}" aria-selected="${i === jumpSel}">
       <b>${esc(x.title)}</b> ${x.st && x.st !== "todo" ? `<span class="chip done">${x.st === "done" ? "Done" : "Skipped"}</span>` : ""}
       <span class="small muted">${esc(x.sub)}</span></a>`).join("")
     : `<p class="muted small">Nothing matches.</p>`;
@@ -3176,6 +3543,14 @@ document.addEventListener("keydown", (ev) => {
 
 // What's new, by version: the card on Today shows what came out since you last closed it.
 const NEWS = {
+  12: [
+    `<b>👣 Step through</b>: watch Python run one line at a time, with every variable and the output so far. On Python examples in lessons, in the <a href="#play">Playground</a>, and after a "predict the output" exercise.`,
+    `<b>💡 What this error means</b>: when code fails, a plain explanation of the error appears under it, with what to check.`,
+    `<b>📖 Glossary · 术语表</b>: ${typeof GLOSSARY !== "undefined" ? GLOSSARY.length : ""} programming words in English and Chinese. In lessons they're <span class="gl-sample">underlined</span>: tap one for the meaning. <a href="#glossary">Open it</a>`,
+    `<b>☀️ Daily challenge</b> on Today: 3 quick questions a day from what you've studied, with a streak.`,
+    `<b>▶ Run</b> in Python and JavaScript exercises (see what your code prints before checking), and <b>Compare with your code</b> in the solution.`,
+    `At the top of every lesson, the <b>week's topics</b> as a row of links.`,
+  ],
   11: [
     `<b>🤖 AI code review</b>: ${reviewPool().all.length} questions that show code "an AI wrote" and ask you to find the bug, the security hole or the wrong output, from the shell to SQL. They're in every lesson quiz and in exams, and there's a practice round on the <a href="#exams">Exams</a> page.`,
     `<b>📜 Transcript</b>: a grade (A–F) for every week, your GPA, and a <b>certificate</b> you can print once you pass the final. <a href="#transcript">Open it</a>`,
@@ -3191,6 +3566,249 @@ const NEWS = {
     `<b>Works offline and installs like an app</b>: on iPad, Safari → Share → <b>Add to Home Screen</b>.`,
   ],
 };
+
+// ---- Glossary (words in glossary.js): its page, the underlined words in lessons, and the pop-up ----
+const GLOSS = (typeof GLOSSARY !== "undefined" ? GLOSSARY : []).map(([term, zh, def, topic, alts = [], own = ""], i) =>
+  ({ i, term, zh, def, topic, alts, own: own === "own", slug: "g-" + term.toLowerCase().replace(/[^a-z0-9]+/g, "-") }));
+let glossaryQuery = "";
+const hintsOn = () => state.prefs.zhHints !== false;
+
+function renderGlossary() {
+  const input = $("#glSearch");
+  if (glossaryQuery) { input.value = glossaryQuery; $("#glWeek").value = "all"; }
+  $("#glHints").checked = hintsOn();
+  const q = input.value.trim().toLowerCase();
+  const wk = $("#glWeek").value;
+  const hit = (g) => !q || [g.term, g.zh, g.def, ...g.alts].some((s) => s.toLowerCase().includes(q));
+  const items = GLOSS.filter((g) => hit(g) && (wk === "all" || TOPIC_BY_ID[g.topic].week === Number(wk)));
+  // Exact matches first when searching.
+  if (q) items.sort((a, b) => Number([b.term, b.zh, ...b.alts].some((s) => s.toLowerCase() === q)) - Number([a.term, a.zh, ...a.alts].some((s) => s.toLowerCase() === q)));
+  const card = (g) => {
+    const t = TOPIC_BY_ID[g.topic];
+    const learned = topicStatus(g.topic) !== "todo";
+    return `<div class="gl-card ${learned ? "learned" : ""}" id="${g.slug}">
+      <div class="gl-term"><b>${esc(g.term)}</b> <span class="zh" lang="zh">${esc(g.zh)}</span>${learned ? ` <span class="chip done" title="You've finished this topic">✓</span>` : ""}</div>
+      <div class="gl-def">${md1(g.def)}</div>
+      <div class="small muted">${g.alts.length ? `Also: ${g.alts.map(esc).join(", ")} · ` : ""}<a href="#${t.id}">W${t.week} · ${esc(t.title)}</a></div></div>`;
+  };
+  $("#glCount").textContent = `${items.length} of ${GLOSS.length} words`;
+  $("#glList").innerHTML = !items.length ? `<p class="muted">No word matches "${esc(input.value)}". Try a shorter word, or the Chinese.</p>`
+    : q ? `<div class="gl-grid">${items.map(card).join("")}</div>`
+    : SYLLABUS.map((w) => {
+      const ws = items.filter((g) => TOPIC_BY_ID[g.topic].week === w.week);
+      return ws.length ? `<h2>Week ${w.week} · ${esc(w.title)}</h2><div class="gl-grid">${ws.map(card).join("")}</div>` : "";
+    }).join("");
+  if (glossaryQuery) {
+    const g = GLOSS.find((x) => x.term === glossaryQuery);
+    glossaryQuery = "";
+    const el = g && document.getElementById(g.slug);
+    if (el) { el.scrollIntoView({ block: "center" }); el.classList.add("flash"); setTimeout(() => el.classList.remove("flash"), 1600); }
+  }
+}
+$("#glSearch").addEventListener("input", renderGlossary);
+$("#glWeek").addEventListener("change", renderGlossary);
+$("#glWeek").innerHTML = `<option value="all">All weeks</option>` + SYLLABUS.map((w) => `<option value="${w.week}">Week ${w.week}: ${esc(w.title)}</option>`).join("");
+document.addEventListener("change", (ev) => {
+  if (ev.target.id !== "glHints" && ev.target.id !== "zhHints") return;
+  state.prefs.zhHints = ev.target.checked;
+  save();
+  $$("#glHints, #zhHints").forEach((c) => (c.checked = hintsOn()));
+  notify(hintsOn() ? "Programming words in lessons are underlined: tap one for the Chinese and a short explanation." : "Word hints in lessons are off.");
+});
+
+// Underline the first time each glossary word appears in a lesson (not in code, links or headings).
+function addTermHints(root, topicId) {
+  if (!root || !hintsOn() || !GLOSS.length) return;
+  const forms = GLOSS.filter((g) => !g.own || g.topic === topicId)
+    .flatMap((g) => [g.term, ...g.alts].map((f) => ({ f, g, cs: /[A-Z]/.test(f) })))
+    .sort((a, b) => b.f.length - a.f.length);
+  const reEsc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const re = new RegExp(`(^|[^\\w-])(${forms.map((x) => reEsc(x.f)).join("|")})(?![\\w-])`, "gi");
+  const used = new Set();
+  const SKIP = "pre, code, a, h1, h2, h3, h4, button, summary, label, kbd, script, style, textarea";
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
+    acceptNode: (n) => (n.parentElement.closest(SKIP) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT),
+  });
+  const nodes = [];
+  while (walker.nextNode()) nodes.push(walker.currentNode);
+  let count = 0;
+  for (const node of nodes) {
+    if (count >= 40) break;
+    const text = node.nodeValue;
+    re.lastIndex = 0;
+    let m, last = 0;
+    const parts = [];
+    while ((m = re.exec(text))) {
+      const word = m[2];
+      const form = forms.find((x) => (x.cs ? x.f === word : x.f.toLowerCase() === word.toLowerCase()));
+      if (!form || used.has(form.g.i)) continue;
+      used.add(form.g.i);
+      const start = m.index + m[1].length;
+      parts.push(text.slice(last, start));
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "gl";
+      b.dataset.g = form.g.i;
+      b.textContent = word;
+      b.setAttribute("aria-label", `${word}: ${form.g.zh}. Show the explanation`);
+      parts.push(b);
+      last = start + word.length;
+      count++;
+    }
+    if (!parts.length) continue;
+    parts.push(text.slice(last));
+    node.replaceWith(...parts.filter((p) => p !== ""));
+  }
+}
+
+// The pop-up with the Chinese and the explanation.
+const glPop = document.createElement("div");
+glPop.className = "gl-pop";
+glPop.setAttribute("role", "dialog");
+glPop.hidden = true;
+document.body.append(glPop);
+let glFor = null, glPinned = false;   // pinned: opened by a click or tap (pointing alone opens it unpinned)
+function showGloss(btn) {
+  const g = GLOSS[Number(btn.dataset.g)];
+  if (!g) return;
+  glFor = btn;
+  const t = TOPIC_BY_ID[g.topic];
+  glPop.innerHTML = `<div class="gl-term"><b>${esc(g.term)}</b> <span class="zh" lang="zh">${esc(g.zh)}</span></div>
+    <div class="gl-def">${md1(g.def)}</div>
+    <div class="small">${g.topic !== currentTopic ? `<a href="#${t.id}">W${t.week} · ${esc(t.title)}</a> · ` : ""}<a href="#glossary" data-gl-term="${esc(g.term)}">All words →</a></div>`;
+  glPop.hidden = false;
+  const r = btn.getBoundingClientRect();
+  const w = Math.min(340, innerWidth - 24);
+  glPop.style.width = w + "px";
+  glPop.style.left = Math.max(12, Math.min(innerWidth - w - 12, r.left + r.width / 2 - w / 2)) + scrollX + "px";
+  const below = r.bottom + 8 + glPop.offsetHeight < innerHeight;
+  glPop.style.top = (below ? r.bottom + 8 : r.top - 8 - glPop.offsetHeight) + scrollY + "px";
+}
+function hideGloss() { glPop.hidden = true; glFor = null; glPinned = false; }
+document.addEventListener("click", (ev) => {
+  const b = ev.target.closest(".gl");
+  if (b) { if (glFor === b && glPinned) hideGloss(); else { showGloss(b); glPinned = true; } return; }
+  const link = ev.target.closest("[data-gl-term]");
+  if (link) {
+    glossaryQuery = link.dataset.glTerm;
+    hideGloss();
+    if (location.hash === "#glossary") { ev.preventDefault(); renderGlossary(); }
+    return;
+  }
+  if (!ev.target.closest(".gl-pop")) hideGloss();
+});
+document.addEventListener("keydown", (ev) => { if (ev.key === "Escape" && !glPop.hidden) { const b = glFor; hideGloss(); b?.focus(); } });
+addEventListener("hashchange", hideGloss);
+// On a computer, pointing at a word is enough.
+if (matchMedia("(hover: hover)").matches) {
+  let hideTimer = null;
+  document.addEventListener("mouseover", (ev) => {
+    const b = ev.target.closest(".gl");
+    if (b) { clearTimeout(hideTimer); if (glFor !== b) showGloss(b); return; }
+    if (ev.target.closest(".gl-pop")) { clearTimeout(hideTimer); return; }
+    if (!glPop.hidden && !glPinned) { clearTimeout(hideTimer); hideTimer = setTimeout(hideGloss, 250); }
+  });
+}
+
+// The topics of this week as a row of links at the top of a lesson.
+function weekStripHTML(id) {
+  const w = WEEK_BY_NUM[TOPIC_BY_ID[id].week];
+  return `<nav class="week-strip" aria-label="Topics in week ${w.week}">${w.topics.map((t, k) => {
+    const st = topicStatus(t.id);
+    return `<a href="#${t.id}" class="${t.id === id ? "cur" : ""} ${st !== "todo" ? "fin" : ""}" ${t.id === id ? 'aria-current="page"' : ""} title="${esc(t.title)}">
+      <span class="ws-n">${st !== "todo" ? "✓" : k + 1}</span><span class="ws-t">${esc(t.title)}</span></a>`;
+  }).join("")}</nav>`;
+}
+
+// ---- Daily challenge: 3 quick questions on Today, from what you've studied, with a streak ----
+function buildDaily() {
+  const studied = ALL_TOPICS.filter((t) => state.topics[t.id]?.read || topicStatus(t.id) !== "todo");
+  // New learners: use the first topics of the course.
+  const topics = studied.length >= 2 ? studied : ALL_TOPICS.slice(0, Math.max(3, studied.length + 2));
+  const ids = new Set(topics.map((t) => t.id));
+  const items = [];
+  // One question from your mistakes notebook, if there is one.
+  const mist = mistakeRefs().filter((r) => r.startsWith("q:") && ids.has(examItem(r).topic));
+  if (mist.length) items.push({ k: "q", ref: shuffled(mist)[0], fix: true });
+  const pool = shuffled(topics.flatMap((t) => quizFor(t.id).map((_, n) => `q:${t.id}#${n}`))).filter((r) => !items.some((x) => x.ref === r));
+  for (const ref of pool) { if (items.length >= 2) break; items.push({ k: "q", ref }); }
+  // One glossary word: what does it mean, or what's it called in English?
+  const words = GLOSS.filter((g) => ids.has(g.topic));
+  const wordPool = words.length >= 1 ? words : GLOSS.slice(0, 20);
+  if (wordPool.length && GLOSS.length >= 4) {
+    const g = shuffled(wordPool)[0];
+    const others = shuffled(GLOSS.filter((x) => x.i !== g.i)).slice(0, 3).map((x) => x.i);
+    items.push({ k: "g", i: g.i, mode: Math.random() < 0.5 ? "def" : "zh", opts: [g.i, ...others] });
+  }
+  items.forEach((it) => { if (it.k === "q") it.order = shuffled(examItem(it.ref).options.map((_, k) => k)); else it.order = shuffled([0, 1, 2, 3]); });
+  return { date: todayISO(), items, picks: {}, streak: state.daily?.streak || 0, best: state.daily?.best || 0, lastDone: state.daily?.lastDone || null };
+}
+function dailyState() {
+  if (!state.daily || state.daily.date !== todayISO() || !state.daily.items?.length) { state.daily = buildDaily(); save(); }
+  return state.daily;
+}
+function dailyQ(D, n) {
+  const it = D.items[n];
+  const pick = D.picks[n];
+  const done = pick !== undefined;
+  let q, opts, why;
+  if (it.k === "q") {
+    const x = examItem(it.ref);
+    if (!x) return "";
+    q = mdQ(x.q);
+    opts = x.options.map((o) => md1(o));
+    why = md1(x.why);
+  } else {
+    const g = GLOSS[it.i];
+    const ws = it.opts.map((i) => GLOSS[i]);
+    q = it.mode === "def" ? `📖 What does <b>${esc(g.term)}</b> mean?` : `📖 What is <span class="zh" lang="zh">${esc(g.zh)}</span> called in English?`;
+    opts = ws.map((w) => (it.mode === "def" ? md1(w.def) : `<b>${esc(w.term)}</b>`));
+    why = `<b>${esc(g.term)}</b> · <span lang="zh">${esc(g.zh)}</span>: ${md1(g.def)}`;
+  }
+  return `<div class="qq daily-q ${done ? (pick === 0 ? "ok" : "bad") : ""}" data-dq="${n}" tabindex="-1">
+    <div class="qq-text">${it.fix ? `<span class="chip accent">From your mistakes</span> ` : ""}${q}</div>
+    <div class="opts" role="group" aria-label="Answers">${it.order.map((o, k) => `<button type="button"
+      class="opt ${done && o === 0 ? "right" : ""} ${done && o === pick && pick !== 0 ? "wrong" : ""}" data-daily="${n}" data-o="${o}" ${done ? "disabled" : ""}>
+      <span class="letter">${LETTERS[k]}</span><span class="otext">${opts[o]}</span></button>`).join("")}</div>
+    ${done ? `<div class="eq-why ${pick === 0 ? "ok" : "bad"}"><b>${pick === 0 ? "✓ Right." : "✗ Not quite."}</b> ${why}</div>` : ""}
+  </div>`;
+}
+function renderDaily() {
+  const D = dailyState();
+  const n = D.items.length;
+  const answered = Object.keys(D.picks).length;
+  const right = Object.values(D.picks).filter((p) => p === 0).length;
+  const finished = answered === n;
+  const open = !finished || $("#daily details")?.open;
+  $("#daily").innerHTML = n ? `<details class="card daily" ${open ? "open" : ""}>
+    <summary><span class="daily-title">☀️ Daily challenge</span>
+      <span class="small muted">${finished ? `Done today: ${right}/${n} right` : `${n} quick questions · ${answered} answered`}</span>
+      ${D.streak ? `<span class="chip ${D.lastDone === todayISO() ? "done" : "accent"}" title="Days in a row you finished the daily challenge">🔥 ${D.streak} day${D.streak === 1 ? "" : "s"}</span>` : ""}</summary>
+    <div class="daily-body">${D.items.map((_, i) => dailyQ(D, i)).join("")}
+      ${finished ? `<p class="small" style="margin:.4rem 0 0">${right === n ? "Perfect! " : ""}Come back tomorrow for 3 new questions.${D.best > 1 ? ` Your best streak: ${D.best} days.` : ""}</p>` : ""}</div>
+  </details>` : "";
+}
+function dailyPick(btn) {
+  const D = dailyState();
+  const n = Number(btn.dataset.daily), o = Number(btn.dataset.o);
+  if (D.picks[n] !== undefined) return;
+  D.picks[n] = o;
+  const it = D.items[n];
+  if (it.k === "q") (o === 0 ? clearMistake : addMistake)(it.ref);
+  if (Object.keys(D.picks).length === D.items.length && D.lastDone !== todayISO()) {
+    D.streak = D.lastDone === addDays(todayISO(), -1) ? D.streak + 1 : 1;
+    D.best = Math.max(D.best || 0, D.streak);
+    D.lastDone = todayISO();
+    notify(D.streak > 1 ? `Daily challenge done: ${D.streak} days in a row! 🔥` : "Daily challenge done! Come back tomorrow. 🔥");
+  }
+  save();
+  renderDaily();
+  $(`#daily .qq[data-dq="${n}"]`)?.focus({ preventScroll: true });
+}
+document.addEventListener("click", (ev) => {
+  const b = ev.target.closest("[data-daily]");
+  if (b) dailyPick(b);
+});
 
 $("#appVersion").textContent = "Version " + APP_VERSION;
 

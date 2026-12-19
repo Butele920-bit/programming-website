@@ -7,6 +7,7 @@
     "build": "node tools/build-lessons.js",
     "check:quiz": "node tools/check-quiz.js",
     "check:practice": "node tools/check-practice.js",
-    "test": "node tools/check-quiz.js && node tools/check-practice.js"
+    "test": "node tools/check-quiz.js && node tools/check-practice.js && node tools/check-glossary.js",
+    "check:glossary": "node tools/check-glossary.js"
   }
 }

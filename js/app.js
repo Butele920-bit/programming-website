@@ -15,7 +15,8 @@
 // ===================================================================
 
 const STORAGE_KEY = "codeJourney.v1";   // keep this key so old progress still loads
-const DATA_VERSION = 8;                  // bump when the saved format changes, and add a step to migrate()
+const DATA_VERSION = 9;
+const APP_VERSION = 10;                  // shown in the footer; bump to show the "What's new" card again                  // bump when the saved format changes, and add a step to migrate()
 const TOTAL_DAYS = 90;
 
 function defaultState() {
@@ -42,6 +43,7 @@ function defaultState() {
     practice: {},      // { "topicId#n": { code, passed, helped, attempts, hints, date } }
     quiz: {},          // lesson quizzes: { topicId: { best, last, tries, date } }
     exams: { history: [], current: null, fixed: 0 },   // finished exams, the one in progress, mistakes cleared
+    seenVersion: APP_VERSION,   // the last version whose "What's new" card you closed
     mistakes: {},      // the mistakes notebook: { "q:topicId#n" or "p:topicId#n": { n: times wrong, date } }
     version: DATA_VERSION,
   };
@@ -66,6 +68,7 @@ function migrate(saved) {
     out.welcomed = !isNew;           // people upgrading from v1-v4 have already seen the site
     out.log = (out.log || []).map((e) => ({ ...e, hours: Number(e.hours) || 0 }));
   }
+  if (!isNew && !saved.seenVersion) out.seenVersion = 5;   // you used an older version: show what's new
   out.version = DATA_VERSION;
   return out;
 }
@@ -275,6 +278,20 @@ function renderHome() {
     <div class="btn-row" style="margin:0"><button class="btn" data-action="welcomeDone">Start learning</button></div>
   </div>`;
 
+  $("#news").innerHTML = state.welcomed && (state.seenVersion || 0) < APP_VERSION ? `<div class="card news">
+    <div class="news-head"><span class="chip accent">New in version ${APP_VERSION}</span><b>What's new since you last visited</b></div>
+    <ul>
+      <li><b>Exams</b>: a timed exam for every week, plus a mid-term and a final. Pass a week exam (80%) to skip that week. <a href="#exams">Open Exams</a></li>
+      <li><b>Quick quiz</b> at the end of every lesson, marked instantly with an explanation for each answer.</li>
+      <li><b>Practice</b>: ${ALL_PRACTICE.length} exercises checked automatically, 2–3 after every topic. <a href="#practice">Open Practice</a></li>
+      <li><b>Mistakes notebook</b>: everything you got wrong, collected so you can practise it again.</li>
+      <li><b>Faster getting around</b>: <b>Jump to…</b> (Ctrl K), a tab bar on phones, and <b>Continue where you stopped</b> in lessons.</li>
+      <li><b>Works offline and installs like an app</b>: on iPad, Safari → Share → <b>Add to Home Screen</b>.</li>
+    </ul>
+    <div class="btn-row" style="margin:0"><a class="btn small" href="#guide">Read the guide</a>
+      <button type="button" class="btn small ghost" data-action="newsDone">Got it</button></div>
+  </div>` : "";
+
   // Remind to back up once there's something worth keeping and the last backup is a week old.
   const hasData = state.log.length > 0 || Object.keys(state.topics).length > 0;
   const since = state.lastBackup ? daysBetween(state.lastBackup, todayISO()) : daysBetween(state.startDate, todayISO());
@@ -299,6 +316,7 @@ function renderHome() {
       <b>Today's plan</b>
       <ol>
         <li>Read the lesson and answer its check-yourself questions.</li>
+        <li>Take the quick quiz, then solve the practice exercises.</li>
         <li>Watch the week's lecture video if anything is unclear.</li>
         <li>Do the exercise, typing the code yourself.</li>
         <li>Commit your code to GitHub.</li>
@@ -484,6 +502,7 @@ function renderLearn() {
         ${chip}
       </summary>
       <div class="week-body">
+        ${weekDash(w)}
         <div class="week-meta">
           <div><b>Goal.</b> ${esc(w.goal)}</div>
           <div><b>Watch</b><ul>${videos}</ul></div>
@@ -585,6 +604,7 @@ function renderLesson(id) {
       <div class="card"><div class="panel-title">Watch</div><ul>${w.videos.map(link).join("")}</ul></div>
       <div class="card"><div class="panel-title">Read more</div><ul>${t.resources.map(link).join("") || "<li class='muted'>Nothing extra needed.</li>"}</ul></div>
     </div>
+    <div class="card checklist-card" id="checklist">${checklistHTML(id)}</div>
     <div class="card form">
       <label>My notes on this topic
         <textarea rows="3" data-notes="${id}" placeholder="Key ideas, questions, links to my code…">${esc(state.topics[id]?.notes)}</textarea></label>
@@ -651,6 +671,10 @@ let revealed = false;
 function renderReview() {
   const due = dueCards();
   const all = reviewCards();
+  const nm = mistakeRefs().length;
+  $("#reviewMistakes").innerHTML = nm ? `<div class="card nudge"><div><b>${nm} question${nm === 1 ? "" : "s"} in your mistakes notebook</b>
+      <div class="small muted">Questions you got wrong in quizzes and exams. Get each one right to clear it.</div></div>
+      <button type="button" class="btn small" data-action="examIntro" data-exam="mistakes">Practise them</button></div>` : "";
   $$(".due-count").forEach((el) => (el.textContent = due.length || ""));
   if (!all.length) {
     $("#reviewBox").innerHTML = `<div class="card"><p>No cards yet. Read a lesson to the end and its questions will be added here.</p>
@@ -910,13 +934,16 @@ document.addEventListener("click", async (ev) => {
     const msg = weekDone ? `Week ${t.week} complete! Don't forget the week project.` : "Marked as done.";
     const left = practiceFor(id).filter((_, n) => !state.practice[`${id}#${n}`]?.passed).length;
     if (left && currentView === "lesson") notify(`${msg} ${left} practice exercise${left === 1 ? " is" : "s are"} waiting.`, { label: "Practice ↓", run: () => document.getElementById("practice")?.scrollIntoView({ behavior: "smooth" }) });
+    else if (weekDone && !examPassed("week-" + t.week)) notify(`Week ${t.week} complete! Test yourself with the week exam.`, { label: "Week exam", run: () => openExamIntro("week-" + t.week) });
     else notify(msg, nextT ? { label: "Next lesson →", run: () => (location.hash = nextT.id) } : undefined);
   }
   if (action === "doneNext") {
     setTopic(id, { status: "done", date: todayISO() });
     const nextT = ALL_TOPICS[ALL_TOPICS.findIndex((x) => x.id === id) + 1];
-    notify("Marked as done. Here's the next lesson.");
+    const wk = TOPIC_BY_ID[id].week;
     location.hash = nextT.id;
+    if (weekFinished(wk) && !examPassed("week-" + wk)) notify(`Week ${wk} complete! Take the week exam before you go on?`, { label: "Week exam", run: () => openExamIntro("week-" + wk) });
+    else notify("Marked as done. Here's the next lesson.");
   }
   if (action === "resume") {
     const max = document.documentElement.scrollHeight - innerHeight;
@@ -947,7 +974,16 @@ document.addEventListener("click", async (ev) => {
     save(); renderAll();
   }
   if (action === "backupNow") { location.hash = "setup"; setTimeout(() => $("#exportBtn").click(), 50); }
+  if (action === "newsDone") { state.seenVersion = APP_VERSION; save(); renderHome(); }
   if (action === "snoozeNudge") { state.nudgeSnooze = todayISO(); save(); renderAll(); }
+  if (action === "clearExams") {
+    if (!confirmClick(btn, "Click again to delete all exam results")) return;
+    state.exams = { history: [], current: null, fixed: 0 };
+    state.mistakes = {};
+    state.quiz = {};
+    save(); renderAll(); updateExamClock();
+    notify("Exam results, quiz scores and the mistakes notebook were cleared.");
+  }
   if (action === "persist") {
     const ok = await navigator.storage?.persist?.();
     notify(ok ? "This browser will now keep your data." : "The browser said no. Install the app (Add to Home Screen) and keep making backups.");
@@ -1026,6 +1062,7 @@ document.addEventListener("change", (ev) => {
 });
 $("#logSearch").addEventListener("input", renderLog);
 $("#practiceFilter").addEventListener("change", renderPracticePage);
+$("#practiceType").addEventListener("change", renderPracticePage);
 $("#logWeek").addEventListener("change", renderLog);
 
 // Notes save as you type, without re-rendering (so the cursor doesn't jump).
@@ -1110,6 +1147,7 @@ window.addEventListener("scroll", () => {
     save();
     // Only add the "Read" label: redrawing the lesson would interrupt you mid-exercise.
     $("#lesson .lesson-meta .sizer")?.insertAdjacentHTML("beforebegin", `<span class="chip accent">Read</span>`);
+    refreshChecklist();
     notify(practiceFor(currentTopic).length ? "Lesson read. Now try the practice exercises!" : "Lesson read. Now try the exercise!");
   }
 }, { passive: true });
@@ -1421,7 +1459,7 @@ function runPy(code, out, opts = {}) {
   // If Python hasn't loaded after 90 seconds, the download failed (Pyodide doesn't always report it).
   const loadTimer = pyReady ? null : setTimeout(() => {
     out.querySelector(".loading")?.remove();
-    write("Python didn't load. Check your internet connection and press Run again.", "err");
+    write("Python didn't load. Check your internet connection and try again.", "err load-fail");
     w.terminate();
     pyWorker = null;
     finish();
@@ -1432,7 +1470,14 @@ function runPy(code, out, opts = {}) {
     write("Stopped after 10 seconds (an infinite loop, or code that is too slow?). Python will reload on the next run.", "muted");
     finish();
   }
-  w.onerror = (e) => { e.preventDefault(); write("Python failed to start: " + (e.message || "network error"), "err"); pyWorker = null; finish(); };
+  w.onerror = (e) => {
+    e.preventDefault();
+    clearTimeout(loadTimer);
+    out.querySelector(".loading")?.remove();
+    write("Python couldn't be downloaded. Check your internet connection and try again (after the first download it also works offline).", "err load-fail");
+    pyWorker = null;
+    finish();
+  };
   w.onmessage = (e) => {
     const { type, text } = e.data;
     if (type === "ready") {
@@ -1475,6 +1520,8 @@ This is your 90-day course and study journal. The course is **demanding** on pur
 8. Spend 10 minutes on **Review**: spaced-repetition flashcards from the lessons you've read.
 
 At the end of each week, do the **week project** and tick it off, then take the **week exam**.
+
+At the bottom of every lesson, **Your steps for this topic** shows what's left: read, quiz, practice, exercise, done. On **Learn**, every week shows the same at a glance: topics finished, practice solved, perfect quizzes and your best exam score.
 
 ## Practice after every topic
 
@@ -1561,8 +1608,10 @@ The whole site is plain HTML, CSS and JavaScript, so you can read every line (we
 | \`js/quiz.js\` | 244 multiple-choice questions for the quizzes and exams |
 | \`js/app.js\` | Everything else: state, saving, pages, review, runners |
 | \`tools/build-lessons.js\` | Bundles the lessons into \`js/lessons.js\` |
+| \`tools/check-practice.js\` | Runs every exercise's model solution against its tests |
+| \`tools/check-quiz.js\` | Checks every quiz question (4 different answers, an explanation…) |
 
-After editing a lesson, run \`node tools/build-lessons.js\`.
+After editing a lesson, run \`node tools/build-lessons.js\`. After changing exercises or questions, run \`npm test\`: it checks all of them.
 
 ## Putting it online yourself
 
@@ -1696,6 +1745,7 @@ function recordPractice(card, passed, total, okCount) {
   const first = passed && !p.passed;
   if (passed) { p.passed = true; p.date = p.date || todayISO(); }
   save();
+  refreshChecklist();
   card.classList.toggle("solved", !!p.passed);
   card.querySelector(".p-status").innerHTML = p.passed
     ? `<span class="chip done">✓ Solved${p.helped ? " with the solution" : ""}</span>`
@@ -1791,6 +1841,9 @@ function checkPractice(card) {
   const done = () => {
     const box = res.querySelector(".p-checks");
     const data = out._data || [];
+    // Python never started (offline?): that's not your code's fault, so it isn't counted as an attempt.
+    const loadFail = out.querySelector(".load-fail");
+    if (loadFail) { box.innerHTML = `<div class="p-verdict bad">${esc(loadFail.textContent)}</div>`; out.remove(); return; }
     // Errors come either from our test program (@@E) or straight from the runner (e.g. a JavaScript syntax error).
     const runnerErr = out.querySelector(".err")?.textContent;
     const err = data.find((l) => l.startsWith("@@E ")) || (runnerErr && "@@E " + JSON.stringify(runnerErr.replace(/^Uncaught /, "")));
@@ -1863,10 +1916,13 @@ function renderPracticePage() {
   ].map(([n, l]) => `<div class="stat"><div class="num">${n}</div><div class="label">${esc(l)}</div></div>`).join("");
 
   const filter = $("#practiceFilter").value;
+  const kind = $("#practiceType").value;
+  const KIND = { code: ["py", "js", "dom"], predict: ["predict"], sql: ["sql"], web: ["html", "css"], short: ["short"] };
   $("#practiceList").innerHTML = SYLLABUS.map((w) => {
     const rows = w.topics.map((topic) => {
       const items = practiceFor(topic.id).map((x, n) => ({ x, n, p: state.practice[`${topic.id}#${n}`] || {} }))
-        .filter(({ p }) => filter === "all" || (filter === "done" ? p.passed : !p.passed));
+        .filter(({ p }) => filter === "all" || (filter === "done" ? p.passed : !p.passed))
+        .filter(({ x }) => kind === "all" || KIND[kind].includes(x.type));
       if (!items.length) return "";
       return `<div class="p-row"><a href="#${topic.id}" class="p-topic"><b>${esc(topic.title)}</b></a>
         <div class="p-items">${items.map(({ x, n, p }) => `<a href="#${topic.id}" data-practice-link="${n}" data-topic="${topic.id}" class="p-pill ${p.passed ? "ok" : p.attempts ? "tried" : ""}"
@@ -2124,6 +2180,7 @@ function quizPick(btn) {
     if (score === qs.length) notify("Perfect quiz! 🎉");
   }
   save();
+  refreshChecklist();
   $("#quiz .quiz-score").innerHTML = quizScoreHTML(id);
   $(`#quiz .qq[data-qq="${i}"]`)?.focus({ preventScroll: true });   // keyboard users stay where they were
 }
@@ -2138,7 +2195,12 @@ function quizChip(id) {
 function examDef(id) {
   if (id === "mid") return { id, title: "Mid-term exam", sub: "Weeks 1–6", weeks: [1, 2, 3, 4, 5, 6], total: 30, typed: 4, mins: 45 };
   if (id === "final") return { id, title: "Final exam", sub: `All ${SYLLABUS.length} weeks`, weeks: SYLLABUS.map((w) => w.week), total: 45, typed: 5, mins: 75 };
-  if (id === "mistakes") return { id, title: "Mistakes practice", sub: "Questions you got wrong before", drill: true, total: 15, typed: 0, mins: 0 };
+  if (id === "mistakes") return { id, title: "Mistakes practice", sub: "Questions you got wrong before", drill: true, fromMistakes: true, total: 15, typed: 0, mins: 0 };
+  // "drill-week-N": untimed practice for a week, with the answer shown after each question. Not counted as an exam.
+  if (/^drill-week-\d+$/.test(id)) {
+    const w = WEEK_BY_NUM[Number(id.slice(11))];
+    return w ? { id, title: `Week ${w.week} practice quiz`, sub: w.title, practiceFor: w.week, weeks: [w.week], drill: true, total: 10, typed: 2, mins: 0 } : null;
+  }
   const wk = Number(String(id).replace("week-", ""));
   const w = WEEK_BY_NUM[wk];
   return w ? { id, title: `Week ${wk} exam`, sub: w.title, week: wk, weeks: [wk], total: 15, typed: 3, mins: 20 } : null;
@@ -2146,7 +2208,7 @@ function examDef(id) {
 
 // Which questions an exam can use, and how many of each kind it will ask.
 function examPool(def) {
-  if (def.drill) return { mcq: mistakeRefs().map((ref) => ({ ref, topic: examItem(ref).topic })), typed: [] };
+  if (def.fromMistakes) return { mcq: mistakeRefs().map((ref) => ({ ref, topic: examItem(ref).topic })), typed: [] };
   const topics = ALL_TOPICS.filter((t) => def.weeks.includes(t.week));
   return {
     mcq: topics.flatMap((t) => quizFor(t.id).map((_, n) => ({ ref: `q:${t.id}#${n}`, topic: t.id }))),
@@ -2173,7 +2235,7 @@ function pickSpread(items, n) {
 }
 function buildExam(def) {
   const plan = examPlan(def);
-  if (def.drill) {   // the questions you've missed most often first
+  if (def.fromMistakes) {   // the questions you've missed most often first
     const refs = plan.pool.mcq.map((x) => x.ref)
       .sort((a, b) => state.mistakes[b].n - state.mistakes[a].n || state.mistakes[a].date.localeCompare(state.mistakes[b].date));
     return shuffled(refs.slice(0, plan.mcq));
@@ -2182,7 +2244,7 @@ function buildExam(def) {
   return [...shuffled(pickSpread(plan.pool.mcq, plan.mcq)).map((x) => x.ref), ...pickSpread(plan.pool.typed, plan.typed).map((x) => x.ref)];
 }
 
-const examRuns = () => state.exams.history.filter((e) => e.id !== "mistakes");
+const examRuns = () => state.exams.history.filter((e) => { const d = examDef(e.id); return d && !d.drill; });   // real exams only
 function examBest(id, before = Infinity) {
   const tries = state.exams.history.filter((e) => e.id === id && e.at < before);
   return tries.length ? Math.max(...tries.map((e) => e.pct)) : null;
@@ -2209,7 +2271,7 @@ function openExamIntro(id) {
 function beginExam(id) {
   const def = examDef(id);
   const refs = buildExam(def);
-  if (!refs.length) { notify(def.drill ? "Your mistakes notebook is empty. Nothing to practise!" : "There are no questions for this exam yet."); return; }
+  if (!refs.length) { notify(def.fromMistakes ? "Your mistakes notebook is empty. Nothing to practise!" : "There are no questions for this exam yet."); return; }
   const orders = {};
   refs.forEach((ref, i) => { const it = examItem(ref); if (it.kind === "mcq") orders[i] = shuffled(it.options.map((_, k) => k)); });
   state.exams.current = { id, refs, orders, answers: {}, flags: [], locked: {}, start: Date.now(), limit: def.mins * 60, idx: 0 };
@@ -2240,10 +2302,14 @@ function examIntroHTML(def) {
   const plan = examPlan(def);
   const best = examBest(def.id);
   const cur = state.exams.current;
-  const rules = def.drill
+  const rules = def.fromMistakes
     ? [`You see the right answer and the explanation <b>straight after</b> each question.`,
        `Get a question right and it <b>leaves the notebook</b>. Get it wrong and it stays for next time.`,
        `No time limit. Take your time and read every explanation.`]
+    : def.drill
+    ? [`A warm-up for the week ${def.practiceFor} exam: ${plan.total} random questions from the week.`,
+       `You see the right answer and the explanation <b>straight after</b> each question.`,
+       `No time limit, and it doesn't count as an exam. Wrong answers go into your mistakes notebook.`]
     : [`One question at a time. Move with <b>Previous</b> / <b>Next</b> or the numbered squares, and <b>flag</b> questions to come back to.`,
        `Your answers save automatically. You can leave and come back, but <b>the clock keeps running</b>: at 0:00 the exam is submitted for you.`,
        `Nothing is marked until you submit. Then you get your score, a breakdown by topic, and every question explained.`,
@@ -2255,7 +2321,7 @@ function examIntroHTML(def) {
     <div class="exam-facts">
       <div><b>${plan.total}</b><span>question${plan.total === 1 ? "" : "s"}${plan.typed ? ` (${plan.mcq} multiple choice + ${plan.typed} typed)` : ""}</span></div>
       <div><b>${def.mins ? def.mins + " min" : "No limit"}</b><span>${def.mins ? "time limit" : "take your time"}</span></div>
-      ${def.drill ? "" : `<div><b>${PASS_MARK}%</b><span>to pass</span></div>`}
+      ${def.drill ? `<div><b>Instant</b><span>feedback after each answer</span></div>` : `<div><b>${PASS_MARK}%</b><span>to pass</span></div>`}
       ${best !== null && !def.drill ? `<div><b>${best}%</b><span>your best so far</span></div>` : ""}
     </div>
     <ul class="exam-rules">${rules.map((r) => `<li>${r}</li>`).join("")}
@@ -2264,7 +2330,9 @@ function examIntroHTML(def) {
       <button type="button" class="btn small ghost" data-action="examContinue">Continue that one instead</button></p>` : ""}
     <div class="btn-row" style="margin:0">
       ${plan.total ? `<button type="button" class="btn" data-action="beginExam" data-exam="${def.id}">${def.drill ? "Start practising" : `Start the exam · ${def.mins}:00`}</button>`
-        : `<p class="muted">${def.drill ? "Your mistakes notebook is empty. 🎉" : "No questions yet."}</p>`}
+        : `<p class="muted">${def.fromMistakes ? "Your mistakes notebook is empty. 🎉" : "No questions yet."}</p>`}
+      ${def.week ? `<button type="button" class="btn ghost" data-action="examIntro" data-exam="drill-week-${def.week}">Practise untimed first</button>` : ""}
+      ${def.practiceFor ? `<button type="button" class="btn ghost" data-action="examIntro" data-exam="week-${def.practiceFor}">The real exam instead</button>` : ""}
       <a class="btn ghost" href="#exams">Not now</a>
     </div>
   </div>`;
@@ -2314,7 +2382,7 @@ function examTakingHTML(cur) {
     <div class="exam-progress"><div class="bar"><div style="width:${(done / n) * 100}%"></div></div>
       <span class="small muted" id="examCount">${done} of ${n} answered${cur.flags.length ? ` · ${cur.flags.length} flagged` : ""}</span></div>
     <div class="dots" role="group" aria-label="Questions">${dots}</div>
-    <div class="card exam-q" tabindex="-1">
+    <div class="card exam-q" tabindex="-1" role="group" aria-label="Question ${i + 1} of ${n}">
       <div class="eq-num">${firstTyped > 0 ? (i < firstTyped ? "Part A · " : "Part B · ") : ""}Question ${i + 1} of ${n}
         ${it && it.kind !== "mcq" ? `<span class="chip">${it.kind === "predict" ? `Predict the output · ${LANG_NAME[it.x.lang] || ""}` : "Short answer"}</span>` : ""}
         ${flagged ? `<span class="chip accent">⚑ Flagged</span>` : ""}</div>
@@ -2437,7 +2505,8 @@ function examResultHTML(e) {
   const missed = rows.filter((x) => !x.ok).length;
   const nMistakes = mistakeRefs().length;
   const headline = def.drill ? "Practice finished" : passed ? "Passed ✓" : "Not passed yet";
-  const sub = def.drill ? `${e.cleared || 0} question${e.cleared === 1 ? "" : "s"} cleared from your notebook`
+  const sub = def.fromMistakes ? `${e.cleared || 0} question${e.cleared === 1 ? "" : "s"} cleared from your notebook`
+    : def.drill ? "Untimed practice: not counted as an exam"
     : `Pass mark ${PASS_MARK}% · time ${mmss(e.secs)}${e.limit ? ` of ${mmss(e.limit)}` : ""}${e.auto ? " · submitted when time ran out" : ""}`;
   return `<div class="card exam-result ${def.drill ? "" : passed ? "pass" : "fail"}">
     <div class="eyebrow">${esc(def.title)} · ${esc(e.date)}</div>
@@ -2453,12 +2522,13 @@ function examResultHTML(e) {
       <button type="button" class="btn small" data-action="examSkipWeek" data-week="${wk}">Skip the rest of week ${wk}</button></div>` : ""}
     ${weak.length && !def.drill ? `<p class="exam-study"><b>Study these again:</b> ${weak.map((t) => `<a href="#${t.id}">${esc(t.title)}</a>`).join(" · ")}</p>` : ""}
     <div class="btn-row" style="margin:0">
-      <button type="button" class="btn" data-action="examIntro" data-exam="${esc(e.id)}">${def.drill ? "Practise again" : "Retake with new questions"}</button>
+      ${def.practiceFor ? `<button type="button" class="btn" data-action="examIntro" data-exam="week-${def.practiceFor}">Take the week ${def.practiceFor} exam</button>` : ""}
+      <button type="button" class="btn ${def.practiceFor ? "ghost" : ""}" data-action="examIntro" data-exam="${esc(e.id)}">${def.drill ? "Practise again" : "Retake with new questions"}</button>
       ${nMistakes && !def.drill ? `<button type="button" class="btn ghost" data-action="examIntro" data-exam="mistakes">Practise my mistakes (${nMistakes})</button>` : ""}
       <a class="btn ghost" href="#exams">All exams</a>
     </div>
   </div>
-  ${def.drill ? "" : `<h2>By topic</h2>
+  ${def.fromMistakes ? "" : `<h2>By topic</h2>
   <div class="card t-rows">${topics.map((t) => {
     const [r, n] = byTopic[t.id];
     const p = Math.round((r / n) * 100);
@@ -2530,13 +2600,16 @@ function renderExams() {
       <div class="ec-head">${def.week ? `<span class="num">W${def.week}</span>` : `<span class="num big">${id === "mid" ? "½" : "★"}</span>`}
         <div><h3>${esc(def.week ? def.sub : def.title)}</h3><div class="small muted">${def.week ? "" : esc(def.sub) + " · "}${plan.total} questions · ${def.mins} min</div></div></div>
       <div class="ec-best">${best !== null ? `<div class="bar ${passed ? "pass" : ""}"><div style="width:${best}%"></div></div>
-        <span class="small">best <b>${best}%</b> · ${tries.length} attempt${tries.length === 1 ? "" : "s"}</span>` : `<span class="small muted">Not taken yet</span>`}</div>
+        <span class="small">best <b>${best}%</b> · ${tries.length} attempt${tries.length === 1 ? "" : "s"}</span>` : `<span class="small muted">Not taken yet</span>`}
+        ${def.week ? `<button type="button" class="linkish small" data-action="examIntro" data-exam="drill-week-${def.week}">Untimed practice quiz</button>` : ""}</div>
       <div class="ec-foot">${running ? `<span class="chip accent">In progress</span>` : passed ? `<span class="chip done">✓ Passed</span>` : ready ? `<span class="chip accent">Ready</span>` : "<span></span>"}
         <button type="button" class="btn small ${running || ready ? "" : "ghost"}" data-action="${running ? "examContinue" : "examIntro"}" data-exam="${id}">${running ? "Continue" : tries.length ? "Retake" : "Start"}</button></div>
     </div>`;
   };
   $("#examBig").innerHTML = ["mid", "final"].map(card).join("");
   $("#examWeeks").innerHTML = SYLLABUS.map((w) => card("week-" + w.week)).join("");
+
+  $("#weakSpots").innerHTML = weakSpotsHTML();
 
   // Mistakes notebook
   const ms = mistakeRefs().map((ref) => ({ ref, it: examItem(ref), ...state.mistakes[ref] }))
@@ -2685,15 +2758,82 @@ function examAction(btn) {
 }
 const EXAM_ACTIONS = new Set(["examIntro", "beginExam", "examContinue", "examGo", "examPick", "examFlag", "examCheck", "examSubmit", "examAbandon", "examShowResult", "examSkipWeek", "quizAgain"]);
 
+
+// ---- Version 10: one place that ties lessons, quizzes, practice and exams together ----
+
+// The four numbers at the top of each week on Learn.
+function weekDash(w) {
+  const ids = w.topics.map((t) => t.id);
+  const done = ids.filter((id) => topicStatus(id) !== "todo").length;
+  const pr = ids.flatMap((id) => practiceFor(id).map((_, n) => state.practice[`${id}#${n}`]?.passed));
+  const perfect = ids.filter((id) => quizFor(id).length && state.quiz[id]?.best === quizFor(id).length).length;
+  const best = examBest("week-" + w.week);
+  const cell = (n, label, ok) => `<div class="${ok ? "ok" : ""}"><b>${n}</b><span>${label}</span></div>`;
+  return `<div class="week-dash">
+    ${cell(`${done}/${ids.length}`, "topics finished", done === ids.length)}
+    ${cell(`${pr.filter(Boolean).length}/${pr.length}`, "practice solved", pr.length && pr.every(Boolean))}
+    ${cell(`${perfect}/${ids.length}`, "perfect quizzes", perfect === ids.length)}
+    ${cell(best === null ? "–" : best + "%", "week exam best", best !== null && best >= PASS_MARK)}
+  </div>`;
+}
+
+// "Your steps for this topic": read → quiz → practice → exercise → done, with links.
+function checklistHTML(id) {
+  const t = state.topics[id] || {};
+  const q = state.quiz[id];
+  const nq = quizFor(id).length;
+  const pr = practiceFor(id);
+  const solved = pr.filter((_, n) => state.practice[`${id}#${n}`]?.passed).length;
+  const st = topicStatus(id);
+  const steps = [
+    [!!t.read || st !== "todo", "Read the lesson", t.read ? "" : "Scroll to the end to tick this off", null],
+    nq && [!!q, "Take the quick quiz", q ? `best ${q.best}/${nq}` : `${nq} questions`, "quiz"],
+    pr.length && [solved === pr.length, "Solve the practice exercises", `${solved}/${pr.length} solved`, "practice"],
+    [!!t.exercise, "Do the exercise", t.exercise ? "" : "Tick it when you've finished", null],
+    [st !== "todo", st === "skipped" ? "Skipped: you know it" : "Mark the topic as done", "", null],
+  ].filter(Boolean);
+  const n = steps.filter((x) => x[0]).length;
+  return `<div class="panel-title">Your steps for this topic <span class="muted small">${n} of ${steps.length} done</span></div>
+    <ol class="checklist">${steps.map(([ok, label, sub, go]) => `<li class="${ok ? "ok" : ""}"><span class="tick" aria-hidden="true">${ok ? "✓" : ""}</span>
+      <span>${go && !ok ? `<button type="button" class="linkish" data-goto="${go}">${label}</button>` : label}${sub ? ` <span class="small muted">· ${sub}</span>` : ""}</span>
+      <span class="sr-only">${ok ? "(done)" : "(to do)"}</span></li>`).join("")}</ol>`;
+}
+function refreshChecklist() {
+  const box = $("#checklist");
+  if (box && currentView === "lesson") box.innerHTML = checklistHTML(currentTopic);
+}
+
+// How often you answer each topic's questions correctly (exams plus your latest quiz).
+function topicAccuracy() {
+  const acc = {};
+  const add = (topic, right, total) => { const a = (acc[topic] = acc[topic] || [0, 0]); a[0] += right; a[1] += total; };
+  examRuns().forEach((e) => e.items.forEach(([ref, a, ok]) => { const it = examItem(ref); if (it && a !== null) add(it.topic, ok ? 1 : 0, 1); }));
+  Object.entries(state.quiz).forEach(([id, q]) => { if (TOPIC_BY_ID[id]) add(id, q.last ?? q.best ?? 0, quizFor(id).length); });
+  return acc;
+}
+function weakSpotsHTML() {
+  const acc = topicAccuracy();
+  const rated = ALL_TOPICS.filter((t) => acc[t.id] && acc[t.id][1] >= 3);
+  if (!rated.length) return `<div class="card"><p class="muted" style="margin:0">Take a few quizzes and exams, and the topics you find hardest will show up here.</p></div>`;
+  const weak = rated.map((t) => ({ t, p: Math.round((acc[t.id][0] / acc[t.id][1]) * 100), n: acc[t.id][1] }))
+    .filter((x) => x.p < PASS_MARK).sort((a, b) => a.p - b.p).slice(0, 6);
+  if (!weak.length) return `<div class="card"><p style="margin:0">✓ No weak spots: you score ${PASS_MARK}% or more on all ${rated.length} topics you've been tested on.</p></div>`;
+  return `<div class="card t-rows"><p class="small muted" style="margin-top:0">Topics where less than ${PASS_MARK}% of your answers (exams and quizzes) were right. Re-read the lesson, then retake its quiz.</p>
+    ${weak.map(({ t, p, n }) => `<div class="t-row"><a href="#${t.id}">W${t.week} · ${esc(t.title)}</a>
+      <div class="bar weak"><div style="width:${Math.max(p, 2)}%"></div></div><span title="${n} answers">${p}%</span></div>`).join("")}</div>`;
+}
+
 // The Exams button on Today: what to do next.
 function examQuick() {
   const cur = state.exams.current;
-  if (cur) return `<button type="button" class="qa-btn" data-action="examContinue">⏱ Exam in progress · <b class="exam-left">${cur.limit ? mmss(examLeft(cur)) : ""}</b></button>`;
+  if (cur) return `<button type="button" class="qa-btn" data-action="examContinue">⏱ ${esc(examDef(cur.id)?.title || "Exam")} in progress${cur.limit ? ` · <b class="exam-left">${mmss(examLeft(cur))}</b> left` : ""}</button>`;
   const ready = SYLLABUS.find((w) => weekFinished(w.week) && !examPassed("week-" + w.week));
   if (ready) return `<button type="button" class="qa-btn" data-action="examIntro" data-exam="week-${ready.week}">📝 Week ${ready.week} exam is ready</button>`;
   const nMistakes = mistakeRefs().length;
   return `<a class="qa-btn" href="#exams">📝 Exams${nMistakes ? ` · ${nMistakes} mistake${nMistakes === 1 ? "" : "s"} to fix` : ""}</a>`;
 }
+
+$("#appVersion").textContent = "Version " + APP_VERSION;
 
 // ===================================================================
 // 11. Start

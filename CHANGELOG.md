@@ -153,3 +153,33 @@ Each version adds at least 10 improvements over the previous one.
     - a new guide section explaining every kind of test.
 14. **Importing a backup now merges** practice exercises, quiz scores, exam history and the mistakes notebook (before, practice progress on the other device was ignored).
 15. Messages no longer cover the lesson bar or the exam button. Hover highlights no longer stick after a tap on phones and iPads.
+
+## Version 10: everything tied together
+1. **"What's new" card** on Today after an update. It lists the new features since your last visit (exams, quizzes, practice, mistakes notebook, getting around, installing). The footer shows the version.
+2. **Your steps for this topic** at the end of every lesson: read → quick quiz → practice → exercise → done.
+   - Each step is ticked as you finish it, live.
+   - Unfinished steps jump straight to the quiz or the exercises.
+3. **Week summary on Learn**: every week shows topics finished, practice solved, perfect quizzes and your best week-exam score.
+4. **Finishing a week suggests its exam**: marking the last topic done offers a one-tap **Week exam** button.
+5. **Untimed practice quiz for every week**: 10 questions with the answer and explanation after each one, as a warm-up. It isn't counted as an exam. You can start it from:
+   - the exam's start screen (*Practise untimed first*);
+   - every week card on the Exams page.
+
+   Its results lead straight to the real exam.
+6. **Weak spots** on the Exams page: the topics where less than 80% of your answers (in exams and quizzes) were right, lowest first, with links to their lessons.
+7. **Practice page filter by type**: writing code, predicting output, SQL, HTML & CSS, or short answers.
+8. **Review page** shows how many questions are in your mistakes notebook, with a button to practise them.
+9. **Setup → Clear exam results** (asks twice) resets exam history, quiz scores and the mistakes notebook without touching anything else.
+10. **Today's plan** now includes the quick quiz and practice. While an exam is running, the Today button names it and shows the time left.
+11. **Clearer when Python can't load**:
+    - offline on the very first run, you get a plain "couldn't be downloaded" message instead of "Your code has an error";
+    - that try isn't counted as an attempt;
+    - the "didn't load" message no longer appears a second time later.
+12. **`npm test`** checks the whole course in one go: every exercise's solution against its tests (`tools/check-practice.js`), and the new `tools/check-quiz.js`. The quiz check covers:
+    - 4 different answers and an explanation for every question;
+    - no duplicate questions;
+    - balanced code marks;
+    - enough questions for every week exam.
+13. **README rewritten** with screenshots (in `docs/screenshots/`) of Today, a checked exercise, an exam, results, and the phone layout. Screenshots that had been committed to the top folder by mistake were removed.
+14. **Guide updated**: the topic steps, the week summary, and how to check exercises and questions after editing them.
+15. **Accessibility**: each exam question is announced as "Question N of M", and the topic steps say "done" or "to do" for screen readers.

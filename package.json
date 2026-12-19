@@ -1,0 +1,12 @@
+{
+  "name": "code-journey",
+  "version": "10.0.0",
+  "private": true,
+  "description": "A 90-day programming course and study journal: lessons, practice checked automatically, quizzes and exams. Plain HTML, CSS and JavaScript, no dependencies.",
+  "scripts": {
+    "build": "node tools/build-lessons.js",
+    "check:quiz": "node tools/check-quiz.js",
+    "check:practice": "node tools/check-practice.js",
+    "test": "node tools/check-quiz.js && node tools/check-practice.js"
+  }
+}

@@ -668,3 +668,22 @@ body.in-lesson.exam-running .toast { bottom: calc(var(--tabbar-h) + 124px); }
   .exam-clock b { font-size: 20px; }
 }
 .exam .eyebrow { color: var(--accent); font-weight: 600; font-size: 14px; margin-bottom: .3rem; }
+
+/* ---------- Version 10 additions: everything tied together ---------- */
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.news { border-color: #efd3b8; background: #fffaf6; }
+.news-head { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem .7rem; }
+.news ul { margin: .6rem 0 .9rem; padding-left: 1.2rem; }
+.news li { margin: .3rem 0; }
+.week-dash { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .5rem; margin: .2rem 0 1rem; }
+.week-dash > div { background: var(--sunk); border-radius: 10px; padding: .5rem .7rem; display: grid; }
+.week-dash b { font: 600 20px var(--serif); }
+.week-dash span { font-size: 12.5px; color: var(--muted); }
+.week-dash .ok { background: var(--done-soft); }
+.week-dash .ok b { color: var(--done); }
+.checklist { list-style: none; margin: 0; padding: 0; }
+.checklist li { display: flex; gap: .6rem; align-items: baseline; padding: .35rem 0; }
+.checklist .tick { flex: none; width: 22px; height: 22px; border-radius: 50%; border: 2px solid var(--line); display: inline-grid; place-items: center; font: 700 12px var(--sans); color: #fff; transform: translateY(4px); }
+.checklist li.ok .tick { background: var(--done); border-color: var(--done); }
+.checklist li.ok > span:nth-child(2) { color: var(--muted); }
+@media (max-width: 760px) { .week-dash { grid-template-columns: repeat(2, minmax(0, 1fr)); } }

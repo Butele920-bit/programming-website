@@ -15,7 +15,7 @@
 // ===================================================================
 
 const STORAGE_KEY = "codeJourney.v1";   // keep this key so old progress still loads
-const DATA_VERSION = 6;                  // bump when the saved format changes, and add a step to migrate()
+const DATA_VERSION = 7;                  // bump when the saved format changes, and add a step to migrate()
 const TOTAL_DAYS = 90;
 
 function defaultState() {
@@ -39,6 +39,7 @@ function defaultState() {
     lastBackup: null,  // date of the last Export (for the backup reminder)
     nudgeSnooze: null, // date the backup reminder was dismissed
     readPos: {},       // { topicId: 0..1 } how far down each lesson you scrolled
+    practice: {},      // { "topicId#n": { code, passed, helped, attempts, hints, date } }
     version: DATA_VERSION,
   };
 }
@@ -237,6 +238,7 @@ const RENDERERS = {
   setup: () => renderSetup(),
   lesson: () => renderLesson(currentTopic),
   guide: () => renderGuide(),
+  practice: () => renderPracticePage(),
   play: () => {},
 };
 function renderAll() {
@@ -307,6 +309,7 @@ function renderHome() {
     <button class="qa-btn" data-action="timerToggle">${state.timer.start ? "⏸ Pause timer" : "⏱ Start study timer"}</button>
     <a class="qa-btn" href="#review">🗂 Review${dueN ? ` · <b>${dueN} due</b>` : " · all caught up"}</a>
     <a class="qa-btn" href="#log">${loggedToday ? "✓ Today is logged" : "✎ Write today's log"}</a>
+    <a class="qa-btn" href="#practice">🧩 Practice · ${practiceTotals().solved}/${practiceTotals().total} solved</a>
     <a class="qa-btn" href="#play">▶ Playground</a>`;
 
   const readCount = ALL_TOPICS.filter((t) => state.topics[t.id]?.read).length;
@@ -387,6 +390,9 @@ function renderHome() {
     ["Halfway", "Finish 50% of topics", s.finished >= s.total / 2],
     ["Memory palace", "Grade 50 review cards", state.reviewsDone >= 50],
     ["Century", "Study 100 hours", s.totalHours >= 100],
+    ["Problem solver", "Solve 10 practice exercises", practiceTotals().solved >= 10],
+    ["Practice makes perfect", "Solve 60 practice exercises", practiceTotals().solved >= 60],
+    ["Completionist", "Solve every practice exercise", practiceTotals().solved === practiceTotals().total],
   ];
   $("#badges").innerHTML = badges.map(([name, how, got]) =>
     `<div class="badge ${got ? "got" : ""}" title="${esc(how)}"><span class="medal" aria-hidden="true">${got ? "★" : "☆"}</span>
@@ -445,7 +451,7 @@ function renderLearn() {
           <div class="small muted" style="margin-top:.3rem">${mins ? `${mins} min read` : "Lesson coming soon"}
             ${state.topics[t.id]?.read ? `<span class="chip accent">Read</span>` : ""}
             ${state.topics[t.id]?.exercise ? `<span class="chip done">Exercise done</span>` : ""}
-            ${state.bookmarks.includes(t.id) ? `<span class="chip">★ Bookmarked</span>` : ""} ${statusChip(st)}</div>
+            ${state.bookmarks.includes(t.id) ? `<span class="chip">★ Bookmarked</span>` : ""} ${statusChip(st)} ${practiceChip(t.id)}</div>
         </div>
         <div class="actions">
           <a class="btn small ghost" href="#${t.id}">${mins ? "Read" : "Open"}</a>
@@ -559,6 +565,7 @@ function renderLesson(id) {
       <div>${esc(t.exercise)}</div>
       <label class="check" style="margin-top:.8rem"><input type="checkbox" data-exercise="${id}" ${state.topics[id]?.exercise ? "checked" : ""}> I finished this exercise</label>
     </div>
+    ${practiceSection(id)}
     <div class="res-grid">
       <div class="card"><div class="panel-title">Watch</div><ul>${w.videos.map(link).join("")}</ul></div>
       <div class="card"><div class="panel-title">Read more</div><ul>${t.resources.map(link).join("") || "<li class='muted'>Nothing extra needed.</li>"}</ul></div>
@@ -587,8 +594,9 @@ function renderLesson(id) {
 
   // "On this page": buttons that scroll to each section (not #links, which would change the page).
   const heads = $$("#lesson .lesson-body h2");
+  const pr = practiceFor(id).length ? `<li><button type="button" data-goto="practice">Practice (${practiceFor(id).length})</button></li>` : "";
   $("#toc").innerHTML = heads.length > 2 ? `<details class="toc card" open><summary>On this page</summary><ol>${
-    heads.map((h) => `<li><button type="button" data-goto="${h.id}">${esc(h.textContent)}</button></li>`).join("")}</ol></details>` : "";
+    heads.map((h) => `<li><button type="button" data-goto="${h.id}">${esc(h.textContent)}</button></li>`).join("")}${pr}</ol></details>` : "";
 
   // A "Copy" button on every code block.
   $$("#lesson pre").forEach((pre) => {
@@ -747,6 +755,7 @@ let currentTopic = null;
 const scrollMem = {};
 if ("scrollRestoration" in history) history.scrollRestoration = "manual";   // we restore it ourselves
 let backToTopic = null;        // set by "Back to week": scroll Learn to that topic
+let pendingPractice = null;    // set by practice links: scroll the lesson to that exercise
 const viewKey = () => (currentView === "lesson" ? "lesson:" + currentTopic : currentView);
 
 function route() {
@@ -765,7 +774,7 @@ function showPage() {
     if (state.lastLesson !== hash) { state.lastLesson = hash; save(); }
     renderLesson(hash);
   } else {
-    currentView = ["home", "learn", "review", "play", "log", "setup", "guide"].includes(hash) ? hash : "home";
+    currentView = ["home", "learn", "practice", "review", "play", "log", "setup", "guide"].includes(hash) ? hash : "home";
   }
   if (currentView !== "lesson") RENDERERS[currentView]();
   $$(".view").forEach((v) => v.classList.toggle("active", v.id === "view-" + currentView));
@@ -779,7 +788,11 @@ function showPage() {
   document.body.classList.toggle("in-lesson", currentView === "lesson");
   if (currentView !== "lesson") setFocusMode(false);
   const target = backToTopic && currentView === "learn" && $(`.topic[data-topic="${backToTopic}"]`);
-  if (target) {
+  const prTarget = pendingPractice !== null && currentView === "lesson" && document.getElementById("pr-" + pendingPractice);
+  pendingPractice = null;
+  if (prTarget) {
+    prTarget.scrollIntoView({ block: "start" });
+  } else if (target) {
     target.scrollIntoView({ block: "center" });
     target.classList.add("flash");
     setTimeout(() => target.classList.remove("flash"), 1600);
@@ -851,6 +864,14 @@ document.addEventListener("click", async (ev) => {
   const pick = ev.target.closest("[data-lang-pick]");
   if (pick) { state.playLang = pick.dataset.langPick; save(); loadPlay(); return; }
 
+  const prLink = ev.target.closest("[data-practice-link]");
+  if (prLink) {
+    pendingPractice = Number(prLink.dataset.practiceLink);
+    if (location.hash === "#" + prLink.dataset.topic) { ev.preventDefault(); document.getElementById("pr-" + pendingPractice)?.scrollIntoView({ behavior: "smooth" }); pendingPractice = null; }
+  }
+  const pBtn = ev.target.closest("[data-p]");
+  if (pBtn) { practiceAction(pBtn); return; }
+
   const goto = ev.target.closest("[data-goto]");
   if (goto) { document.getElementById(goto.dataset.goto)?.scrollIntoView({ behavior: "smooth" }); return; }
 
@@ -864,7 +885,9 @@ document.addEventListener("click", async (ev) => {
     const nextT = ALL_TOPICS[ALL_TOPICS.findIndex((x) => x.id === id) + 1];
     const weekDone = WEEK_BY_NUM[t.week].topics.every((x) => topicStatus(x.id) !== "todo");
     const msg = weekDone ? `Week ${t.week} complete! Don't forget the week project.` : "Marked as done.";
-    notify(msg, nextT ? { label: "Next lesson →", run: () => (location.hash = nextT.id) } : undefined);
+    const left = practiceFor(id).filter((_, n) => !state.practice[`${id}#${n}`]?.passed).length;
+    if (left && currentView === "lesson") notify(`${msg} ${left} practice exercise${left === 1 ? " is" : "s are"} waiting.`, { label: "Practice ↓", run: () => document.getElementById("practice")?.scrollIntoView({ behavior: "smooth" }) });
+    else notify(msg, nextT ? { label: "Next lesson →", run: () => (location.hash = nextT.id) } : undefined);
   }
   if (action === "doneNext") {
     setTopic(id, { status: "done", date: todayISO() });
@@ -875,6 +898,16 @@ document.addEventListener("click", async (ev) => {
   if (action === "resume") {
     const max = document.documentElement.scrollHeight - innerHeight;
     window.scrollTo({ top: resumeTarget * max, behavior: "smooth" });
+  }
+  if (action === "nextPractice" || action === "randomPractice") {
+    const todo = ALL_PRACTICE.filter((x) => !state.practice[x.key]?.passed);
+    if (!todo.length) { notify("You've solved every exercise. Amazing!"); return; }
+    // Prefer topics you've already studied; otherwise go in course order.
+    const studied = todo.filter((x) => state.topics[x.topic]?.read || topicStatus(x.topic) !== "todo");
+    const pool = studied.length ? studied : todo;
+    const pick = action === "nextPractice" ? pool[0] : pool[Math.floor(Math.random() * pool.length)];
+    pendingPractice = pick.n;
+    location.hash = pick.topic;
   }
   if (action === "focus") setFocusMode(!document.body.classList.contains("focus"));
   if (action === "keys") { closeMore(); $("#keysDlg").showModal(); }
@@ -969,6 +1002,7 @@ document.addEventListener("change", (ev) => {
   if (pr) { state.projects[pr] = ev.target.checked; save(); renderAll(); if (ev.target.checked) notify("Project finished. Great work!"); }
 });
 $("#logSearch").addEventListener("input", renderLog);
+$("#practiceFilter").addEventListener("change", renderPracticePage);
 $("#logWeek").addEventListener("change", renderLog);
 
 // Notes save as you type, without re-rendering (so the cursor doesn't jump).
@@ -1014,8 +1048,8 @@ document.addEventListener("keydown", (ev) => {
   if (ev.key === "Escape" && document.body.classList.contains("focus")) { setFocusMode(false); return; }
   if (/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName) || ev.metaKey || ev.ctrlKey || ev.altKey) return;
   if (document.querySelector("dialog[open]")) return;
-  const pages = ["home", "learn", "review", "play", "log", "setup"];
-  if (/^[1-6]$/.test(ev.key)) { location.hash = pages[Number(ev.key) - 1]; return; }
+  const pages = ["home", "learn", "practice", "review", "play", "log", "setup"];
+  if (/^[1-7]$/.test(ev.key)) { location.hash = pages[Number(ev.key) - 1]; return; }
   if (ev.key === "?") { $("#keysDlg").showModal(); return; }
   if ((ev.key === "f" || ev.key === "F") && currentView === "lesson") { setFocusMode(!document.body.classList.contains("focus")); return; }
   if (ev.key === "/") { ev.preventDefault(); location.hash = "learn"; setTimeout(() => $("#search").focus(), 0); }
@@ -1049,8 +1083,10 @@ window.addEventListener("scroll", () => {
   const reachedEnd = qs ? qs.getBoundingClientRect().top < innerHeight : pct > 0.9;
   if (reachedEnd && hasLesson(currentTopic) && !state.topics[currentTopic]?.read) {
     state.topics[currentTopic] = { ...(state.topics[currentTopic] || {}), read: true };
-    save(); renderLesson(currentTopic);
-    notify("Lesson read. Now try the exercise!");
+    save();
+    // Only add the "Read" label: redrawing the lesson would interrupt you mid-exercise.
+    $("#lesson .lesson-meta .sizer")?.insertAdjacentHTML("beforebegin", `<span class="chip accent">Read</span>`);
+    notify(practiceFor(currentTopic).length ? "Lesson read. Now try the practice exercises!" : "Lesson read. Now try the exercise!");
   }
 }, { passive: true });
 $("#expandAll").addEventListener("click", () => { SYLLABUS.forEach((w) => openWeeks.add(w.week)); renderLearn(); });
@@ -1182,9 +1218,11 @@ console.warn = __send("warn"); console.error = __send("error");
 const WORKER_END = `
 })().then(() => postMessage({ type: "done" }), (e) => { postMessage({ type: "error", text: (e && e.name ? e.name + ": " + e.message : String(e)) }); postMessage({ type: "done" }); });`;
 
-function runJS(code, out) {
+function runJS(code, out, opts = {}) {
   out.textContent = "";
+  out._data = [];
   const write = (text, cls) => {
+    if (String(text).startsWith("@@")) { out._data.push(text); return; }   // results for the practice checker
     const line = document.createElement("div");
     if (cls) line.className = cls;
     line.textContent = text;
@@ -1200,13 +1238,13 @@ function runJS(code, out) {
     return;
   }
   let finished = false;
-  const stop = (msg) => { worker.terminate(); if (msg) write(msg, "muted"); };
+  const stop = (msg) => { worker.terminate(); if (msg) write(msg, "muted"); opts.onDone?.(); opts.onDone = null; };
   const hardStop = setTimeout(() => { if (!finished) stop("Stopped after 4 seconds (an infinite loop?)"); }, 4000);
   worker.onmessage = (e) => {
     if (e.data.type === "done") {
       finished = true;
       clearTimeout(hardStop);
-      setTimeout(() => { stop(); if (!out.textContent) write("(no output)", "muted"); }, 1500);  // allow pending timers
+      setTimeout(() => { if (!out.textContent && !opts.quiet) write("(no output)", "muted"); stop(); }, opts.wait ?? 1500);  // allow pending timers
       return;
     }
     write(e.data.text, e.data.type === "error" ? "err" : e.data.type === "warn" ? "warn" : "");
@@ -1250,13 +1288,7 @@ const runPlay = () => (isPy() ? runPy : runJS)(playCode.value, $("#playOut"));
 loadPlay();
 window.addEventListener("hashchange", () => { if (location.hash === "#play") loadPlay(); });
 playCode.addEventListener("input", () => { if (isPy()) state.playPy = playCode.value; else state.playCode = playCode.value; save(); });
-playCode.addEventListener("keydown", (ev) => {
-  if (ev.key === "Tab" && !ev.shiftKey) {                  // Tab inserts 2 spaces instead of leaving the box
-    ev.preventDefault();
-    playCode.setRangeText("  ", playCode.selectionStart, playCode.selectionEnd, "end");
-  }
-  if (ev.key === "Enter" && (ev.ctrlKey || ev.metaKey)) { ev.preventDefault(); runPlay(); }
-});
+playCode.dataset.run = "play";   // Ctrl+Enter runs it (see the code editor keys below)
 $("#playRun").addEventListener("click", runPlay);
 $("#playClear").addEventListener("click", () => ($("#playOut").textContent = ""));
 $("#playReset").addEventListener("click", () => {
@@ -1298,6 +1330,14 @@ const ready = loadPyodide({ indexURL: "${PYODIDE_URL}" }).then((p) => {
 onmessage = async (e) => {
   await ready;
   if (!py) return;
+  // Some parts of Python are separate downloads: load them when the code needs them.
+  try {
+    const extra = [];
+    if (/\\bsqlite3\\b/.test(e.data)) extra.push("sqlite3");
+    if (/\\b(hashlib|hmac)\\b/.test(e.data)) extra.push("hashlib");
+    if (extra.length) await py.loadPackage(extra);
+    await py.loadPackagesFromImports(e.data);
+  } catch (err) {}
   const ns = py.globals.get("dict")();             // a fresh namespace for every run
   try {
     await py.runPythonAsync(e.data, { globals: ns });
@@ -1324,17 +1364,20 @@ function getPyWorker() {
   return pyWorker;
 }
 
-function runPy(code, out) {
+function runPy(code, out, opts = {}) {
   out.hidden = false;
   out.textContent = "";
+  out._data = [];
+  const finish = () => { opts.onDone?.(); opts.onDone = null; };
   const write = (text, cls) => {
+    if (String(text).startsWith("@@")) { out._data.push(...String(text).split("\n")); return; }
     const line = document.createElement("div");
     if (cls) line.className = cls;
     line.textContent = text;
     out.append(line);
   };
   let w;
-  try { w = getPyWorker(); } catch (err) { write("This browser can't run Python here: " + err.message, "err"); return; }
+  try { w = getPyWorker(); } catch (err) { write("This browser can't run Python here: " + err.message, "err"); finish(); return; }
   if (!pyReady) write("Loading Python… (the first time takes a few seconds)", "muted loading");
   let timer = pyReady ? setTimeout(kill, 10000) : null;
   // If Python hasn't loaded after 90 seconds, the download failed (Pyodide doesn't always report it).
@@ -1343,13 +1386,15 @@ function runPy(code, out) {
     write("Python didn't load. Check your internet connection and press Run again.", "err");
     w.terminate();
     pyWorker = null;
+    finish();
   }, 90000);
   function kill() {
     w.terminate();
     pyWorker = null;
-    write("Stopped after 10 seconds (an infinite loop?). Python will reload on the next run.", "muted");
+    write("Stopped after 10 seconds (an infinite loop, or code that is too slow?). Python will reload on the next run.", "muted");
+    finish();
   }
-  w.onerror = (e) => { e.preventDefault(); write("Python failed to start: " + (e.message || "network error"), "err"); pyWorker = null; };
+  w.onerror = (e) => { e.preventDefault(); write("Python failed to start: " + (e.message || "network error"), "err"); pyWorker = null; finish(); };
   w.onmessage = (e) => {
     const { type, text } = e.data;
     if (type === "ready") {
@@ -1362,9 +1407,11 @@ function runPy(code, out) {
       out.querySelector(".loading")?.remove();
       write("Couldn't download Python. Check your internet connection and try again.", "err");
       pyWorker = null;
+      finish();
     } else if (type === "done") {
       clearTimeout(timer);
-      if (!out.textContent) write("(no output)", "muted");
+      if (!out.textContent && !opts.quiet) write("(no output)", "muted");
+      finish();
     } else {
       write(text, type === "error" ? "err" : "");
       if (type === "error" && /EOFError/.test(text)) write("Tip: input() can't be used here. Replace it with a fixed value to experiment.", "muted");
@@ -1390,6 +1437,22 @@ This is your 90-day course and study journal. The course is **demanding** on pur
 8. Spend 10 minutes on **Review**: spaced-repetition flashcards from the lessons you've read.
 
 At the end of each week, do the **week project** and tick it off.
+
+## Practice after every topic
+
+At the bottom of every lesson there are **2–3 practice exercises** that the site **checks automatically**:
+
+| Type | What you do | How it's checked |
+|---|---|---|
+| **Python / JavaScript** | Write a function | Hidden tests call it and show *expected* vs *got* |
+| **SQL** | Write a query | It runs on a real SQLite database and the rows are compared |
+| **HTML / CSS** | Write markup or styles | The page is measured (labels, alt text, padding, grid columns…) |
+| **JavaScript + page** | Make buttons work | Tests click your buttons and read the page |
+| **Predict the output** | Read code, type what it prints | Compared line by line. The best training for checking AI code |
+| **Short answer** | Type a command or a value | Spelling and spacing are forgiven |
+
+Stuck? Use **Hint** (one at a time), then **Show solution**, which also explains *why*. Your code is saved as you type.
+**Ctrl+Enter** checks. The **Practice** page shows every exercise, what you've solved, and a **Next unsolved** button.
 
 ## Skipping what you already know
 
@@ -1451,7 +1514,355 @@ function renderGuide() {
 }
 
 // ===================================================================
-// 9. Getting around: "More" menu, Jump to…, focus mode, swipes, back to top
+// 9. Practice: exercises checked automatically (data in practice.js, checking helpers in checker.js)
+// ===================================================================
+const practiceFor = (id) => (typeof PRACTICE !== "undefined" && PRACTICE[id]) || [];
+const ALL_PRACTICE = ALL_TOPICS.flatMap((t) => practiceFor(t.id).map((x, n) => ({ ...x, topic: t.id, week: t.week, n, key: `${t.id}#${n}` })));
+const TYPE_LABEL = { py: "Python", js: "JavaScript", sql: "SQL", html: "HTML", css: "CSS", dom: "JavaScript + page", predict: "Predict the output", short: "Short answer" };
+const LANG_NAME = { py: "Python", js: "JavaScript", c: "C", sh: "shell" };
+
+function practiceTotals() {
+  const solved = ALL_PRACTICE.filter((x) => state.practice[x.key]?.passed).length;
+  return { solved, total: ALL_PRACTICE.length };
+}
+function practiceChip(id) {
+  const items = practiceFor(id);
+  if (!items.length) return "";
+  const done = items.filter((_, n) => state.practice[`${id}#${n}`]?.passed).length;
+  return `<span class="chip ${done === items.length ? "done" : ""}">Practice ${done}/${items.length}</span>`;
+}
+
+function practiceSection(id) {
+  const items = practiceFor(id);
+  if (!items.length) return "";
+  return `<section id="practice" class="practice-wrap">
+    <h2>Practice <span class="muted small" style="font-family:var(--sans);font-weight:500">${items.length} exercise${items.length === 1 ? "" : "s"}, checked automatically</span></h2>
+    ${items.map((x, n) => practiceCard(id, x, n)).join("")}
+  </section>`;
+}
+
+function practiceCard(id, x, n) {
+  const key = `${id}#${n}`;
+  const p = state.practice[key] || {};
+  const draft = p.code ?? (x.starter || "");
+  const editable = ["py", "js", "sql", "html", "css", "dom"].includes(x.type);
+  const indent = ["py", "sql"].includes(x.type) ? 4 : 2;
+  const rows = Math.min(18, Math.max(5, draft.split("\n").length + 1));
+  const given = x.type === "css" || x.type === "dom"
+    ? `<details class="given"><summary>The HTML you're working with</summary><pre data-lang="html"><code>${esc(x.html)}</code></pre></details>` : "";
+  const field = editable
+    ? `<textarea class="code-input p-code" data-indent="${indent}" rows="${rows}" spellcheck="false" autocapitalize="off" autocorrect="off" aria-label="Your ${TYPE_LABEL[x.type]} code">${esc(draft)}</textarea>`
+    : x.type === "predict"
+      ? `<pre data-lang="${x.lang}"><code>${esc(x.code)}</code></pre>
+         <label class="small muted" style="display:block">Your answer: exactly what it prints
+           <textarea class="code-input p-code p-answer" rows="${Math.max(2, x.answer.split("\n").length)}" spellcheck="false" autocapitalize="off" autocorrect="off">${esc(p.code || "")}</textarea></label>`
+      : `<input class="p-code p-short" type="text" spellcheck="false" autocapitalize="off" autocorrect="off" placeholder="Type your answer" value="${esc(p.code || "")}" aria-label="Your answer">`;
+  const hintsShown = Math.min(p.hints || 0, (x.hints || []).length);
+  return `<div class="card practice ${p.passed ? "solved" : ""}" id="pr-${n}" data-key="${esc(key)}">
+    <div class="p-head">
+      <span class="p-num">${n + 1}</span>
+      <div><h3>${esc(x.title)}</h3>
+        <span class="chip">${TYPE_LABEL[x.type]}${x.type === "predict" ? ` · ${LANG_NAME[x.lang]}` : ""}</span>
+        <span class="p-status">${p.passed ? `<span class="chip done">✓ Solved${p.helped ? " with the solution" : ""}</span>` : p.attempts ? `<span class="chip">${p.attempts} attempt${p.attempts === 1 ? "" : "s"}</span>` : ""}</span></div>
+    </div>
+    <div class="p-prompt">${renderMarkdown(x.prompt)}</div>
+    ${given}
+    ${field}
+    <div class="btn-row p-actions">
+      <button type="button" class="btn small" data-p="check">Check${editable ? `<span class="kbd-hint"> (Ctrl+Enter)</span>` : ""}</button>
+      ${(x.hints || []).length ? `<button type="button" class="btn small ghost" data-p="hint" ${hintsShown >= x.hints.length ? "disabled" : ""}>Hint (${x.hints.length - hintsShown} left)</button>` : ""}
+      <button type="button" class="btn small ghost" data-p="solution">Show solution</button>
+      ${editable ? `<button type="button" class="btn small ghost" data-p="reset">Start over</button>` : ""}
+    </div>
+    <ol class="p-hints">${(x.hints || []).slice(0, hintsShown).map((h) => `<li>${md1(h)}</li>`).join("")}</ol>
+    <div class="p-result" aria-live="polite"></div>
+    <div class="p-solution" hidden></div>
+  </div>`;
+}
+
+function practiceItem(card) {
+  const [topic, n] = card.dataset.key.split("#");
+  return { topic, n: Number(n), x: PRACTICE[topic][Number(n)], key: card.dataset.key };
+}
+
+function practiceAction(btn) {
+  const card = btn.closest(".practice");
+  const { x, key } = practiceItem(card);
+  const p = (state.practice[key] = state.practice[key] || {});
+  const what = btn.dataset.p;
+  if (what === "check") checkPractice(card);
+  if (what === "hint") {
+    p.hints = Math.min((p.hints || 0) + 1, x.hints.length);
+    save();
+    card.querySelector(".p-hints").innerHTML = x.hints.slice(0, p.hints).map((h) => `<li>${md1(h)}</li>`).join("");
+    btn.textContent = `Hint (${x.hints.length - p.hints} left)`;
+    btn.disabled = p.hints >= x.hints.length;
+  }
+  if (what === "reset") {
+    if (!confirmClick(btn, "Click again to erase your code")) return;
+    delete p.code;
+    save();
+    card.querySelector(".p-code").value = x.starter || "";
+    card.querySelector(".p-result").innerHTML = "";
+  }
+  if (what === "solution") {
+    const box = card.querySelector(".p-solution");
+    if (!box.hidden) { box.hidden = true; btn.textContent = "Show solution"; return; }
+    if (!p.attempts && !p.passed && !confirmClick(btn, "Try it first? Click again to see it")) return;
+    if (!p.passed) p.helped = true;
+    save();
+    const lang = { py: "python", js: "js", sql: "sql", html: "html", css: "css", dom: "js" }[x.type];
+    box.innerHTML = `<div class="panel-title">Solution</div>
+      ${x.solution ? `<pre data-lang="${lang}"><code>${esc(x.solution)}</code></pre>
+        <div class="btn-row" style="margin:0 0 .6rem"><button type="button" class="btn small ghost" data-p="use">Put it in the editor</button></div>` : ""}
+      ${x.answer !== undefined ? `<pre><code>${esc(x.answer)}</code></pre>` : ""}
+      ${x.explain ? `<div class="p-explain">${renderMarkdown(x.explain)}</div>` : ""}`;
+    box.hidden = false;
+    btn.textContent = "Hide solution";
+  }
+  if (what === "use") {
+    const field = card.querySelector(".p-code");
+    field.value = x.solution;
+    p.code = x.solution;
+    save();
+    field.focus();
+  }
+}
+
+// Mark the attempt and update the card in place (keeps your results on screen).
+function recordPractice(card, passed, total, okCount) {
+  const { x, key, topic } = practiceItem(card);
+  const p = (state.practice[key] = state.practice[key] || {});
+  p.attempts = (p.attempts || 0) + 1;
+  const first = passed && !p.passed;
+  if (passed) { p.passed = true; p.date = p.date || todayISO(); }
+  save();
+  card.classList.toggle("solved", !!p.passed);
+  card.querySelector(".p-status").innerHTML = p.passed
+    ? `<span class="chip done">✓ Solved${p.helped ? " with the solution" : ""}</span>`
+    : `<span class="chip">${p.attempts} attempt${p.attempts === 1 ? "" : "s"}</span>`;
+  if (first) {
+    const left = practiceFor(topic).filter((_, n) => !state.practice[`${topic}#${n}`]?.passed).length;
+    notify(left ? `Solved! ${left} more exercise${left === 1 ? "" : "s"} in this topic.` : "Solved! That's every exercise in this topic. 🎉");
+  }
+}
+
+function resultList(rows) {
+  return `<ul class="p-tests">${rows.map(([label, ok, got, exp]) => `<li class="${ok ? "ok" : "bad"}">
+      <span class="mark">${ok ? "✓" : "✗"}</span><span><code>${esc(label)}</code>${ok ? "" :
+        `<div class="small">${exp !== undefined ? `expected <code>${esc(exp)}</code>, ` : ""}got <code>${esc(got)}</code></div>`}</span></li>`).join("")}</ul>`;
+}
+function verdict(ok, okCount, total) {
+  return ok ? `<div class="p-verdict ok">✓ All ${total} check${total === 1 ? "" : "s"} passed. Well done!</div>`
+    : `<div class="p-verdict bad">${okCount} of ${total} check${total === 1 ? "" : "s"} passed. Read the ✗ lines, fix your code and check again.</div>`;
+}
+
+function checkPractice(card) {
+  const { x, key } = practiceItem(card);
+  const field = card.querySelector(".p-code");
+  const code = field.value;
+  const res = card.querySelector(".p-result");
+  state.practice[key] = { ...(state.practice[key] || {}), code };
+  save();
+
+  if (x.type === "short") {
+    const ok = shortOk(x, code);
+    res.innerHTML = ok ? `<div class="p-verdict ok">✓ Correct!</div>${x.explain ? `<div class="p-explain">${renderMarkdown(x.explain)}</div>` : ""}`
+      : `<div class="p-verdict bad">Not quite. ${code.trim() ? "Check the spelling and options, or use a hint." : "Type an answer first."}</div>`;
+    if (code.trim()) recordPractice(card, ok, 1, ok ? 1 : 0);
+    return;
+  }
+  if (x.type === "predict") {
+    const mine = normOut(code).split("\n"), want = normOut(x.answer).split("\n");
+    const ok = normOut(code) === normOut(x.answer);
+    const right = want.filter((l, i) => mine[i] === l).length;
+    res.innerHTML = ok ? `<div class="p-verdict ok">✓ Exactly right!</div><div class="p-explain">${renderMarkdown(x.explain)}</div>`
+      : `<div class="p-verdict bad">Not quite: ${right} of ${want.length} line${want.length === 1 ? "" : "s"} match${mine.length !== want.length ? ` (the program prints ${want.length} line${want.length === 1 ? "" : "s"}, you wrote ${mine.filter(Boolean).length})` : ""}. Trace the code line by line on paper.</div>`;
+    if (code.trim()) recordPractice(card, ok, want.length, right);
+    return;
+  }
+  if (x.type === "html" || x.type === "css") {
+    res.innerHTML = `<div class="small muted">Checking…</div>`;
+    const frame = document.createElement("iframe");
+    frame.className = "p-preview";
+    frame.title = "Preview of your page";
+    frame.setAttribute("sandbox", "allow-same-origin");   // scripts can't run in here
+    frame.srcdoc = `<!DOCTYPE html><html><head><meta charset="utf-8"><style>body{font:16px/1.5 system-ui,sans-serif;margin:12px;color:#1f1e1d}</style>${x.type === "css" ? `<style>${code}</style>` : ""}</head><body>${x.type === "css" ? x.html : code}</body></html>`;
+    frame.onload = () => {
+      const rows = runDomChecks(x, frame.contentDocument);
+      const okCount = rows.filter((r) => r[1]).length;
+      const ok = okCount === rows.length;
+      res.querySelector(".p-checks").innerHTML = verdict(ok, okCount, rows.length) + resultList(rows.map(([l, o, info]) => [l, o, info]));
+      recordPractice(card, ok, rows.length, okCount);
+    };
+    res.innerHTML = `<div class="p-checks"></div><div class="small muted" style="margin-top:.6rem">Preview</div>`;
+    res.append(frame);
+    return;
+  }
+  if (x.type === "dom") {
+    const token = Math.random().toString(36).slice(2);
+    const frame = document.createElement("iframe");
+    frame.className = "p-preview";
+    frame.title = "Your page after the tests";
+    frame.setAttribute("sandbox", "allow-scripts");   // its own sealed world: no access to this site or your data
+    res.innerHTML = `<div class="p-checks small muted">Running your code…</div><div class="small muted" style="margin-top:.6rem">Your page (after the tests clicked around in it)</div>`;
+    const onMsg = (ev) => {
+      if (ev.source !== frame.contentWindow || ev.data?.token !== token) return;
+      removeEventListener("message", onMsg);
+      clearTimeout(timer);
+      const box = res.querySelector(".p-checks");
+      box.classList.remove("small", "muted");
+      if (ev.data.error) { box.innerHTML = `<div class="p-verdict bad">Your code has an error: <code>${esc(ev.data.error)}</code></div>`; recordPractice(card, false, 1, 0); return; }
+      const rows = ev.data.results;
+      const okCount = rows.filter((r) => r[1]).length;
+      box.innerHTML = verdict(okCount === rows.length, okCount, rows.length) + resultList(rows);
+      recordPractice(card, okCount === rows.length, rows.length, okCount);
+    };
+    addEventListener("message", onMsg);
+    const timer = setTimeout(() => { removeEventListener("message", onMsg); res.querySelector(".p-checks").innerHTML = `<div class="p-verdict bad">The tests didn't finish (an infinite loop?).</div>`; }, 5000);
+    frame.srcdoc = domDoc(x, code, token);
+    res.append(frame);
+    return;
+  }
+
+  // py, js, sql: run in the background (Web Worker), then read the "@@" result lines.
+  res.innerHTML = `<div class="p-checks"><div class="small muted">Running the tests…</div></div><pre class="run-out p-out"></pre>`;
+  const out = res.querySelector(".p-out");
+  const program = x.type === "js" ? jsHarness(x, code) : x.type === "sql" ? sqlHarness(x, code, PRACTICE_DB[x.db]) : pyHarness(x, code);
+  const done = () => {
+    const box = res.querySelector(".p-checks");
+    const data = out._data || [];
+    // Errors come either from our test program (@@E) or straight from the runner (e.g. a JavaScript syntax error).
+    const runnerErr = out.querySelector(".err")?.textContent;
+    const err = data.find((l) => l.startsWith("@@E ")) || (runnerErr && "@@E " + JSON.stringify(runnerErr.replace(/^Uncaught /, "")));
+    if (x.type === "sql") {
+      const line = data.find((l) => l.startsWith("@@SQL "));
+      if (!line) { box.innerHTML = `<div class="p-verdict bad">${err ? `Your SQL has an error: <code>${esc(JSON.parse(err.slice(4)))}</code>` : "The query didn't finish."}</div>`; if (err) recordPractice(card, false, 1, 0); return; }
+      const r = JSON.parse(line.slice(6));
+      const table = r.cols.length ? `<div class="table-wrap"><table><thead><tr>${r.cols.map((c) => `<th>${esc(c)}</th>`).join("")}</tr></thead><tbody>${
+        r.rows.map((row) => `<tr>${row.map((v) => `<td>${esc(v === null ? "NULL" : v)}</td>`).join("")}</tr>`).join("")}</tbody></table></div>
+        <div class="small muted">${r.count} row${r.count === 1 ? "" : "s"}${r.count > r.rows.length ? ` (first ${r.rows.length} shown)` : ""}</div>` : "";
+      box.innerHTML = (r.pass ? `<div class="p-verdict ok">✓ Correct! Your query returns exactly the right ${r.count} row${r.count === 1 ? "" : "s"}.</div>`
+        : `<div class="p-verdict bad">${r.orderOnly ? "The right rows, but in the wrong order. Check your ORDER BY." : `Not yet: your result has ${r.count} row${r.count === 1 ? "" : "s"}; the right answer has ${r.expCount}.`}</div>`) + table;
+      recordPractice(card, r.pass, 1, r.pass ? 1 : 0);
+      if (!out.textContent) out.remove();
+      return;
+    }
+    const rows = data.filter((l) => l.startsWith("@@R ")).map((l) => JSON.parse(l.slice(4)));
+    if (err && !rows.length) {
+      box.innerHTML = `<div class="p-verdict bad">Your code has an error: <code>${esc(JSON.parse(err.slice(4)))}</code></div>`;
+      recordPractice(card, false, x.tests.length, 0);
+      if (runnerErr) out.remove();
+    } else if (!rows.length) {
+      box.innerHTML = `<div class="p-verdict bad">The tests didn't finish. See the message below.</div>`;
+    } else {
+      const missing = x.tests.length - rows.length;
+      const okCount = rows.filter((r) => r[1]).length;
+      box.innerHTML = verdict(okCount === x.tests.length, okCount, x.tests.length) + resultList(rows) +
+        (missing > 0 ? `<p class="small muted">${missing} more test${missing === 1 ? "" : "s"} didn't run (too slow?).</p>` : "");
+      recordPractice(card, okCount === x.tests.length, x.tests.length, okCount);
+    }
+    if (!out.isConnected) return;
+    if (out.textContent) out.insertAdjacentHTML("beforebegin", `<div class="small muted" style="margin-top:.6rem">What your code printed</div>`);
+    else out.remove();
+  };
+  x.type === "js" ? runJS(program, out, { onDone: done, wait: 50, quiet: true }) : runPy(program, out, { onDone: done, quiet: true });
+}
+
+// Save immediately when you leave or hide the page (typing is saved a moment later otherwise).
+addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") save(); });
+addEventListener("pagehide", save);
+
+// Your answers are saved as you type.
+document.addEventListener("input", (ev) => {
+  const field = ev.target.closest?.(".p-code");
+  if (!field) return;
+  const { key } = practiceItem(field.closest(".practice"));
+  state.practice[key] = { ...(state.practice[key] || {}), code: field.value };
+  clearTimeout(savePosTimer);
+  savePosTimer = setTimeout(save, 500);
+});
+document.addEventListener("keydown", (ev) => {
+  if (ev.key === "Enter" && ev.target.classList?.contains("p-short")) { ev.preventDefault(); checkPractice(ev.target.closest(".practice")); }
+});
+
+function renderPracticePage() {
+  const t = practiceTotals();
+  const byType = {};
+  ALL_PRACTICE.forEach((x) => {
+    const k = ["py", "js", "dom"].includes(x.type) ? "Code" : x.type === "predict" ? "Predict" : ["sql"].includes(x.type) ? "SQL" : ["html", "css"].includes(x.type) ? "HTML & CSS" : "Short";
+    byType[k] = byType[k] || [0, 0];
+    byType[k][1]++;
+    if (state.practice[x.key]?.passed) byType[k][0]++;
+  });
+  const helped = ALL_PRACTICE.filter((x) => state.practice[x.key]?.helped && state.practice[x.key]?.passed).length;
+  $("#practiceStats").innerHTML = [
+    [`${t.solved}/${t.total}`, "exercises solved"],
+    [`${Math.round((t.solved / t.total) * 100)}%`, "of all practice"],
+    [`${byType.Code ? byType.Code[0] : 0}/${byType.Code ? byType.Code[1] : 0}`, "coding exercises"],
+    [`${t.solved - helped}`, "solved without the solution"],
+  ].map(([n, l]) => `<div class="stat"><div class="num">${n}</div><div class="label">${esc(l)}</div></div>`).join("");
+
+  const filter = $("#practiceFilter").value;
+  $("#practiceList").innerHTML = SYLLABUS.map((w) => {
+    const rows = w.topics.map((topic) => {
+      const items = practiceFor(topic.id).map((x, n) => ({ x, n, p: state.practice[`${topic.id}#${n}`] || {} }))
+        .filter(({ p }) => filter === "all" || (filter === "done" ? p.passed : !p.passed));
+      if (!items.length) return "";
+      return `<div class="p-row"><a href="#${topic.id}" class="p-topic"><b>${esc(topic.title)}</b></a>
+        <div class="p-items">${items.map(({ x, n, p }) => `<a href="#${topic.id}" data-practice-link="${n}" data-topic="${topic.id}" class="p-pill ${p.passed ? "ok" : p.attempts ? "tried" : ""}"
+          title="${esc(TYPE_LABEL[x.type])}${p.passed ? " · solved" : p.attempts ? ` · ${p.attempts} attempts` : ""}">${p.passed ? "✓ " : ""}${esc(x.title)}</a>`).join("")}</div></div>`;
+    }).join("");
+    if (!rows) return "";
+    const all = w.topics.flatMap((tp) => practiceFor(tp.id).map((_, n) => state.practice[`${tp.id}#${n}`]?.passed));
+    return `<div class="card p-week"><div class="p-week-head"><span class="num">W${w.week}</span><h3>${esc(w.title)}</h3>
+      <span class="chip ${all.every(Boolean) ? "done" : ""}">${all.filter(Boolean).length}/${all.length}</span></div>${rows}</div>`;
+  }).join("") || `<p class="muted">Nothing here yet.</p>`;
+}
+
+// ---- A friendlier code box: Tab indents, Shift+Tab un-indents, Enter keeps the indentation ----
+function insertText(el, text) {
+  // execCommand keeps Ctrl+Z (undo) working; setRangeText is the fallback.
+  if (!document.execCommand?.("insertText", false, text)) {
+    el.setRangeText(text, el.selectionStart, el.selectionEnd, "end");
+    el.dispatchEvent(new Event("input", { bubbles: true }));
+  }
+}
+document.addEventListener("keydown", (ev) => {
+  const el = ev.target;
+  if (!el.classList?.contains("code-input")) return;
+  if (ev.key === "Enter" && (ev.ctrlKey || ev.metaKey)) {
+    ev.preventDefault();
+    if (el.dataset.run === "play") runPlay();
+    else el.closest(".practice")?.querySelector('[data-p="check"]')?.click();
+    return;
+  }
+  const unit = " ".repeat(Number(el.dataset.indent) || (el.id === "playCode" && isPy() ? 4 : 2));
+  const v = el.value, a = el.selectionStart, b = el.selectionEnd;
+  const lineStart = v.lastIndexOf("\n", a - 1) + 1;
+  if (ev.key === "Tab") {
+    ev.preventDefault();
+    if (!ev.shiftKey && a === b) { insertText(el, unit); return; }
+    // Indent or un-indent every selected line.
+    const end = b > a && v[b - 1] === "\n" ? b - 1 : b;
+    const block = v.slice(lineStart, end);
+    const changed = block.split("\n").map((l) => (ev.shiftKey ? l.replace(new RegExp("^ {1," + unit.length + "}"), "") : unit + l)).join("\n");
+    el.setSelectionRange(lineStart, end);
+    insertText(el, changed);
+    el.setSelectionRange(lineStart, lineStart + changed.length);
+    return;
+  }
+  if (ev.key === "Enter" && !ev.shiftKey && a === b) {
+    const line = v.slice(lineStart, a);
+    let ind = line.match(/^\s*/)[0];
+    if (/[:{[(]\s*$/.test(line)) ind += unit;
+    ev.preventDefault();
+    insertText(el, "\n" + ind);
+  }
+});
+
+// ===================================================================
+// 10. Getting around: "More" menu, Jump to…, focus mode, swipes, back to top
 // ===================================================================
 function openMore() { $("#moreSheet").hidden = false; $("#moreBtn").setAttribute("aria-expanded", "true"); }
 function closeMore() { $("#moreSheet").hidden = true; $("#moreBtn").setAttribute("aria-expanded", "false"); }
@@ -1467,6 +1878,7 @@ $("#toTop").addEventListener("click", () => window.scrollTo({ top: 0, behavior: 
 const PAGES = [
   ["home", "Today", "Your next lesson, timer and progress"],
   ["learn", "Learn", "The 12-week syllabus"],
+  ["practice", "Practice", "Exercises checked automatically"],
   ["review", "Review", "Spaced-repetition flashcards"],
   ["play", "Playground", "Run Python or JavaScript"],
   ["log", "Daily log", "Your study journal"],
@@ -1532,7 +1944,7 @@ $("#view-lesson").addEventListener("touchend", (ev) => {
 }, { passive: true });
 
 // ===================================================================
-// 10. Start
+// 11. Start
 // ===================================================================
 // Offline support: register the service worker (sw.js). Skipped where it isn't allowed.
 if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {

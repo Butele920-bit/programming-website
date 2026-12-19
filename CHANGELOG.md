@@ -102,3 +102,19 @@ Each version adds at least 10 improvements over the previous one.
 11. **Focus mode** (the Focus button or the F key) hides everything except the lesson. Esc or "Exit focus mode" brings it back.
 12. **Keyboard shortcuts**: 1–6 switch pages and ? shows the list. There's also a shortcuts window in the footer and the More menu.
 13. **Back to top** button on long pages, and a smooth cross-fade between pages (turned off if you prefer reduced motion).
+
+## Version 8: practice after every topic, checked automatically
+1. **131 practice exercises**, 2–3 for every one of the 61 topics, at the bottom of each lesson (and in the lesson's "On this page" list). The syllabus itself is unchanged.
+2. **Python and JavaScript coding exercises** (68): hidden tests call your functions and show ✓ or ✗ for each, with *expected* and *got* values, plus anything your code printed.
+3. **SQL exercises** on a real SQLite database (a small movie database), run in the browser. Your rows are compared with the right answer, and a wrong order is pointed out separately.
+4. **HTML and CSS exercises** with a live preview. The page is measured: labels, alt text, headings, padding, borders, Flexbox and Grid columns.
+5. **"JavaScript + page" exercises**: your code runs in a sealed frame, and the tests click your buttons and read the page.
+6. **Predict the output** (26): read Python, JavaScript, C or shell code and type exactly what it prints. This is the best training for checking AI-written code. Answers are compared line by line.
+7. **Short answers** (24): commands (shell, Git, compilers, Valgrind), Big-O, status codes. Extra spaces, capital letters and a leading `$` are forgiven.
+8. **Hints one at a time**, then **Show solution** (after a first try) with an explanation of *why*, and "Put it in the editor".
+9. **Your code is saved as you type** and comes back when you return. Solved exercises are remembered, including whether you needed the solution.
+10. **Practice page** (new tab): progress by week and type, a filter (all, unsolved, solved), **Next unsolved exercise** (preferring topics you've studied) and **Surprise me**.
+11. **Better code editor** everywhere, including the Playground: Enter keeps the indentation (and indents after `:` or `{`), Tab and Shift+Tab indent and un-indent selected lines, Ctrl+Z still works, and Ctrl+Enter checks.
+12. **Practice progress everywhere**: "Practice 1/2" chips on Learn, a Practice button on Today, three new achievements, and a "practice exercises are waiting" nudge when you mark a topic done.
+13. **Every exercise is verified**: `tools/check-practice.js` runs each model solution for real (Python, Node.js, gcc, bash, SQLite). It proves the solutions pass and the starter code fails, so the tests really test something.
+14. Fixed: reaching the end of a lesson no longer redraws the whole page (it used to interrupt you while typing below it). Everything you type is also saved when you leave the page.

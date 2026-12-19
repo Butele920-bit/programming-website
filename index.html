@@ -30,12 +30,31 @@
     <nav class="nav">
       <a href="#home" data-nav="home">Today</a>
       <a href="#learn" data-nav="learn">Learn</a>
-      <a href="#review" data-nav="review">Review <span id="dueCount" class="count"></span></a>
+      <a href="#review" data-nav="review">Review <span id="dueCount" class="count due-count"></span></a>
       <a href="#play" data-nav="play">Playground</a>
       <a href="#log" data-nav="log">Daily log</a>
       <a href="#setup" data-nav="setup">Setup</a>
     </nav>
+    <button class="jump-btn" id="jumpBtn" type="button" aria-label="Jump to a page or lesson" title="Jump to a page or lesson (Ctrl+K)">
+      <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><circle cx="11" cy="11" r="7" fill="none" stroke="currentColor" stroke-width="2"/><path d="M20 20l-4-4" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+      <span>Jump to…</span><kbd>Ctrl K</kbd>
+    </button>
   </header>
+
+  <!-- Phone tab bar (shown on narrow screens instead of the top menu). -->
+  <nav class="tabbar" aria-label="Main">
+    <a href="#home" data-nav="home"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11l8-7 8 7v9h-5v-6H9v6H4z"/></svg>Today</a>
+    <a href="#learn" data-nav="learn"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h6a2 2 0 012 2v13a2 2 0 00-2-2H4zM20 5h-6a2 2 0 00-2 2v13a2 2 0 012-2h6z"/></svg>Learn</a>
+    <a href="#review" data-nav="review"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 6h11v13H5zM8 3h11v13"/></svg>Review<span class="count due-count"></span></a>
+    <a href="#log" data-nav="log"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h9l4 4v14H6zM9 12h7M9 16h7M9 8h3"/></svg>Log</a>
+    <button type="button" id="moreBtn" aria-expanded="false" aria-controls="moreSheet"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/></svg>More</button>
+  </nav>
+  <div id="moreSheet" class="sheet" hidden>
+    <a href="#play" data-nav="play">Playground</a>
+    <a href="#setup" data-nav="setup">Setup &amp; backup</a>
+    <a href="#guide" data-nav="guide">How to use this site</a>
+    <button type="button" data-action="keys">Keyboard shortcuts</button>
+  </div>
 
   <main id="main" tabindex="-1">
     <!-- TODAY -->
@@ -43,6 +62,7 @@
       <div id="welcome"></div>
       <div id="backupNudge"></div>
       <div id="hero" class="hero"></div>
+      <div id="quick" class="quick"></div>
       <div id="timer" class="card timer"></div>
       <div class="stats" id="stats"></div>
       <div class="two-col">
@@ -78,6 +98,7 @@
           Each topic has a written lesson to <b>read</b>, lecture videos to <b>watch</b>, and an exercise to <b>do</b>.
           Already know something? Mark it <b>I know this</b> to skip it.</p>
       </div>
+      <div id="weekIndex" class="week-index" aria-label="Jump to a week"></div>
       <div class="search">
         <input type="search" id="search" placeholder="Search all topics and lessons (press / )" aria-label="Search lessons">
         <div id="results"></div>
@@ -210,8 +231,29 @@
   </main>
 
   <div id="readbar" class="readbar" aria-hidden="true"></div>
+  <nav id="lessonBar" class="lesson-bar" aria-label="Lesson navigation" hidden></nav>
+  <button id="toTop" class="to-top" type="button" aria-label="Back to top" hidden>↑</button>
+  <button id="exitFocus" class="exit-focus" type="button" data-action="focus" hidden>Exit focus mode</button>
+
+  <dialog id="jumpDlg" class="dlg" aria-label="Jump to">
+    <input type="search" id="jumpInput" placeholder="Type a page or lesson… (e.g. pointers, log)" autocomplete="off" aria-label="Search pages and lessons">
+    <div id="jumpList" class="jump-list" role="listbox"></div>
+    <p class="small muted" style="margin:.5rem 0 0">↑ ↓ to choose · Enter to open · Esc to close</p>
+  </dialog>
+  <dialog id="keysDlg" class="dlg">
+    <h2 style="margin-top:0">Keyboard shortcuts</h2>
+    <table>
+      <tr><td><kbd>Ctrl</kbd> + <kbd>K</kbd></td><td>Jump to any page or lesson</td></tr>
+      <tr><td><kbd>1</kbd> … <kbd>6</kbd></td><td>Today, Learn, Review, Playground, Daily log, Setup</td></tr>
+      <tr><td><kbd>/</kbd></td><td>Search lessons</td></tr>
+      <tr><td><kbd>←</kbd> <kbd>→</kbd></td><td>Previous / next lesson (or swipe on a phone or iPad)</td></tr>
+      <tr><td><kbd>F</kbd></td><td>Focus mode while reading (Esc to leave)</td></tr>
+      <tr><td><kbd>?</kbd></td><td>This list</td></tr>
+    </table>
+    <form method="dialog"><button class="btn" style="margin-top:1rem">Close</button></form>
+  </dialog>
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
-  <footer class="muted small"><a href="#guide">How to use this site</a> · Plain HTML, CSS &amp; JavaScript, so you can read every line. Lessons are Markdown files in <code>lessons/</code>.</footer>
+  <footer class="muted small"><a href="#guide">How to use this site</a> · <button type="button" class="linkish" data-action="keys">Keyboard shortcuts</button> · Plain HTML, CSS &amp; JavaScript, so you can read every line. Lessons are Markdown files in <code>lessons/</code>.</footer>
 
   <!-- Order matters: app.js uses SYLLABUS, LESSONS and renderMarkdown from the files above it. -->
   <script src="js/syllabus.js"></script>

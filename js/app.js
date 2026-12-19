@@ -38,6 +38,7 @@ function defaultState() {
     timer: { start: null, elapsed: 0 },   // study stopwatch (ms); start is a timestamp while running
     lastBackup: null,  // date of the last Export (for the backup reminder)
     nudgeSnooze: null, // date the backup reminder was dismissed
+    readPos: {},       // { topicId: 0..1 } how far down each lesson you scrolled
     version: DATA_VERSION,
   };
 }
@@ -240,7 +241,8 @@ const RENDERERS = {
 };
 function renderAll() {
   RENDERERS[currentView]?.();
-  $("#dueCount").textContent = dueCards().length || "";
+  const due = dueCards().length || "";
+  $$(".due-count").forEach((el) => (el.textContent = due));
 }
 
 function renderHome() {
@@ -297,6 +299,15 @@ function renderHome() {
     </div>`
     : `<div><div class="eyebrow">All topics finished</div><h1>Ship your capstone.</h1>
        <p class="what">You've completed or skipped every topic. Finish your own website and write a retrospective in the log.</p></div>`;
+
+  // One-tap shortcuts to the things you do every day.
+  const dueN = dueCards().length;
+  const loggedToday = state.log.some((e) => e.date === todayISO());
+  $("#quick").innerHTML = `
+    <button class="qa-btn" data-action="timerToggle">${state.timer.start ? "⏸ Pause timer" : "⏱ Start study timer"}</button>
+    <a class="qa-btn" href="#review">🗂 Review${dueN ? ` · <b>${dueN} due</b>` : " · all caught up"}</a>
+    <a class="qa-btn" href="#log">${loggedToday ? "✓ Today is logged" : "✎ Write today's log"}</a>
+    <a class="qa-btn" href="#play">▶ Playground</a>`;
 
   const readCount = ALL_TOPICS.filter((t) => state.topics[t.id]?.read).length;
   const pace = pct >= expected ? "on track" : `${expected}% expected by today`;
@@ -404,7 +415,18 @@ function renderHome() {
 
 const openWeeks = new Set();
 
+let learnVisited = false;
 function renderLearn() {
+  // The first time you open Learn, open the week you're working on.
+  const nextTodo = ALL_TOPICS.find((t) => topicStatus(t.id) === "todo");
+  if (!learnVisited && openWeeks.size === 0 && nextTodo) openWeeks.add(nextTodo.week);
+  learnVisited = true;
+  $("#weekIndex").innerHTML = SYLLABUS.map((w) => {
+    const done = w.topics.every((t) => topicStatus(t.id) !== "todo");
+    const cur = nextTodo && nextTodo.week === w.week;
+    return `<button type="button" class="wk ${done ? "done" : ""} ${cur ? "cur" : ""}" data-jump-week="${w.week}"
+      title="Week ${w.week}: ${esc(w.title)}${cur ? " (you are here)" : ""}">${done ? "✓" : ""}W${w.week}</button>`;
+  }).join("");
   $("#weeks").innerHTML = SYLLABUS.map((w) => {
     const statuses = w.topics.map((t) => topicStatus(t.id));
     const done = statuses.filter((x) => x !== "todo").length;
@@ -416,7 +438,7 @@ function renderLearn() {
     const topics = w.topics.map((t) => {
       const st = topicStatus(t.id);
       const mins = readingMinutes(t.id);
-      return `<div class="topic ${st}">
+      return `<div class="topic ${st}" data-topic="${t.id}">
         <div>
           <h4><a href="#${t.id}">${esc(t.title)}</a></h4>
           <p>${esc(t.what)}</p>
@@ -503,6 +525,7 @@ function renderLesson(id) {
   const prev = ALL_TOPICS[idx - 1];
   const next = ALL_TOPICS[idx + 1];
   const mins = readingMinutes(id);
+  resumeTarget = resumeAt(id);
 
   const body = hasLesson(id)
     ? `<div class="lesson-body" style="font-size:${state.prefs.fontSize}px">${renderMarkdown(LESSONS[id])}</div>`
@@ -513,7 +536,7 @@ function renderLesson(id) {
   const link = ([l, u]) => `<li><a href="${esc(u)}" target="_blank" rel="noopener">${esc(l)}</a></li>`;
 
   $("#lesson").innerHTML = `
-    <div class="crumbs"><a href="#learn" data-open-week="${w.week}">Week ${w.week}: ${esc(w.title)}</a> · Topic ${w.topics.findIndex((x) => x.id === id) + 1} of ${w.topics.length}</div>
+    <div class="crumbs"><a href="#learn" data-open-week="${w.week}" data-back-topic="${id}">Week ${w.week}: ${esc(w.title)}</a> · Topic ${w.topics.findIndex((x) => x.id === id) + 1} of ${w.topics.length}</div>
     <h1>${esc(t.title)}</h1>
     <div class="lesson-meta">
       ${mins ? `<span class="chip accent">${mins} min read</span>` : ""}
@@ -522,11 +545,13 @@ function renderLesson(id) {
       <span class="chip">Based on ${esc(w.basedOn)}</span>
       <span class="sizer" role="group" aria-label="Text size">
         <button class="btn small ghost" data-action="bookmark" data-id="${id}" aria-pressed="${state.bookmarks.includes(id)}">${state.bookmarks.includes(id) ? "★ Bookmarked" : "☆ Bookmark"}</button>
+        <button class="btn small ghost" data-action="focus" title="Hide everything but the lesson (F)">Focus</button>
         <button class="btn small ghost" data-action="print">Print</button>
         <button class="btn small ghost" data-action="font" data-d="-1" aria-label="Smaller text">A−</button>
         <button class="btn small ghost" data-action="font" data-d="1" aria-label="Larger text">A+</button>
       </span>
     </div>
+    ${resumeAt(id) ? `<button class="resume" data-action="resume">↓ Continue where you stopped (${Math.round(resumeAt(id) * 100)}%)</button>` : ""}
     <div id="toc"></div>
     ${body}
     <div class="card exercise">
@@ -543,7 +568,8 @@ function renderLesson(id) {
         <textarea rows="3" data-notes="${id}" placeholder="Key ideas, questions, links to my code…">${esc(state.topics[id]?.notes)}</textarea></label>
       <div class="btn-row" style="margin:0">
         ${st === "todo"
-          ? `<button class="btn" data-action="done" data-id="${id}">Mark as done</button>
+          ? `${next ? `<button class="btn" data-action="doneNext" data-id="${id}">Mark as done &amp; go to next →</button>` : ""}
+             <button class="btn ${next ? "ghost" : ""}" data-action="done" data-id="${id}">Mark as done</button>
              <button class="btn ghost" data-action="skip" data-id="${id}">I already know this</button>`
           : `<button class="btn ghost" data-action="undo" data-id="${id}">Mark as not done</button>`}
       </div>
@@ -552,6 +578,12 @@ function renderLesson(id) {
       ${prev ? `<a href="#${prev.id}"><div class="dir">← Previous</div>${esc(prev.title)}</a>` : "<span></span>"}
       ${next ? `<a class="next" href="#${next.id}"><div class="dir">Next →</div>${esc(next.title)}</a>` : ""}
     </nav>`;
+
+  // The slim bar at the bottom: previous, how far you've read, next.
+  $("#lessonBar").innerHTML = `
+    ${prev ? `<a href="#${prev.id}" title="${esc(prev.title)}">← <span>Previous</span></a>` : `<span class="off">←</span>`}
+    <a href="#learn" data-open-week="${w.week}" data-back-topic="${id}" class="mid">W${w.week} · ${w.topics.findIndex((x) => x.id === id) + 1}/${w.topics.length} · <span id="lessonPct">0%</span></a>
+    ${next ? `<a href="#${next.id}" title="${esc(next.title)}"><span>Next</span> →</a>` : `<span class="off">→</span>`}`;
 
   // "On this page": buttons that scroll to each section (not #links, which would change the page).
   const heads = $$("#lesson .lesson-body h2");
@@ -583,12 +615,19 @@ function renderLesson(id) {
   });
 }
 
+// Where to offer "Continue where you stopped": only if you're partway through.
+let resumeTarget = 0;
+function resumeAt(id) {
+  const p = state.readPos[id] || 0;
+  return p > 0.08 && p < 0.92 ? p : 0;
+}
+
 let revealed = false;
 
 function renderReview() {
   const due = dueCards();
   const all = reviewCards();
-  $("#dueCount").textContent = due.length ? due.length : "";
+  $$(".due-count").forEach((el) => (el.textContent = due.length || ""));
   if (!all.length) {
     $("#reviewBox").innerHTML = `<div class="card"><p>No cards yet. Read a lesson to the end and its questions will be added here.</p>
       <a class="btn" href="#learn">Go to lessons</a></div>`;
@@ -704,7 +743,21 @@ function renderSetup() {
 let currentView = "home";
 let currentTopic = null;
 
+// Remember how far down each page you were, so Back returns you to the same place.
+const scrollMem = {};
+if ("scrollRestoration" in history) history.scrollRestoration = "manual";   // we restore it ourselves
+let backToTopic = null;        // set by "Back to week": scroll Learn to that topic
+const viewKey = () => (currentView === "lesson" ? "lesson:" + currentTopic : currentView);
+
 function route() {
+  if (routed) scrollMem[viewKey()] = scrollY;
+  closeMore();
+  // Smooth cross-fade between pages where the browser supports it (and you haven't asked for less motion).
+  const smooth = routed && document.startViewTransition && !matchMedia("(prefers-reduced-motion: reduce)").matches;
+  smooth ? document.startViewTransition(showPage) : showPage();
+}
+
+function showPage() {
   const hash = decodeURIComponent(location.hash.slice(1)) || "home";
   if (TOPIC_BY_ID[hash]) {
     currentView = "lesson";
@@ -721,7 +774,19 @@ function route() {
     a.classList.toggle("active", on);
     on ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current");
   });
-  window.scrollTo(0, 0);
+  $("#moreBtn").classList.toggle("active", ["play", "setup", "guide"].includes(currentView));
+  $("#lessonBar").hidden = currentView !== "lesson";
+  document.body.classList.toggle("in-lesson", currentView === "lesson");
+  if (currentView !== "lesson") setFocusMode(false);
+  const target = backToTopic && currentView === "learn" && $(`.topic[data-topic="${backToTopic}"]`);
+  if (target) {
+    target.scrollIntoView({ block: "center" });
+    target.classList.add("flash");
+    setTimeout(() => target.classList.remove("flash"), 1600);
+  } else {
+    window.scrollTo(0, currentView === "lesson" ? 0 : scrollMem[viewKey()] || 0);
+  }
+  backToTopic = null;
   // Move keyboard and screen-reader focus to the new page's heading.
   if (routed) $(`#view-${currentView} h1`)?.setAttribute("tabindex", "-1");
   if (routed) $(`#view-${currentView} h1`)?.focus({ preventScroll: true });
@@ -737,7 +802,21 @@ window.addEventListener("hashchange", route);
 // One click listener for every button with data-action ("event delegation", week 9).
 document.addEventListener("click", async (ev) => {
   const weekLink = ev.target.closest("[data-open-week]");
-  if (weekLink) { openWeeks.add(Number(weekLink.dataset.openWeek)); renderLearn(); }
+  if (weekLink) {
+    openWeeks.add(Number(weekLink.dataset.openWeek));
+    backToTopic = weekLink.dataset.backTopic || null;
+    renderLearn();
+  }
+  const jw = ev.target.closest("[data-jump-week]");
+  if (jw) {
+    const wk = Number(jw.dataset.jumpWeek);
+    openWeeks.add(wk);
+    renderLearn();
+    $(`details[data-week="${wk}"]`)?.scrollIntoView({ behavior: "smooth", block: "start" });
+    return;
+  }
+  if (ev.target.closest("#moreBtn")) { $("#moreSheet").hidden ? openMore() : closeMore(); return; }
+  if (!ev.target.closest("#moreSheet")) closeMore();
 
   const copyBtn = ev.target.closest(".copy");
   if (copyBtn) {
@@ -787,6 +866,18 @@ document.addEventListener("click", async (ev) => {
     const msg = weekDone ? `Week ${t.week} complete! Don't forget the week project.` : "Marked as done.";
     notify(msg, nextT ? { label: "Next lesson →", run: () => (location.hash = nextT.id) } : undefined);
   }
+  if (action === "doneNext") {
+    setTopic(id, { status: "done", date: todayISO() });
+    const nextT = ALL_TOPICS[ALL_TOPICS.findIndex((x) => x.id === id) + 1];
+    notify("Marked as done. Here's the next lesson.");
+    location.hash = nextT.id;
+  }
+  if (action === "resume") {
+    const max = document.documentElement.scrollHeight - innerHeight;
+    window.scrollTo({ top: resumeTarget * max, behavior: "smooth" });
+  }
+  if (action === "focus") setFocusMode(!document.body.classList.contains("focus"));
+  if (action === "keys") { closeMore(); $("#keysDlg").showModal(); }
   if (action === "welcomeDone") {
     state.startDate = $("#wStart").value || todayISO();
     state.dailyGoal = Number($("#wGoal").value) || 3;
@@ -797,7 +888,7 @@ document.addEventListener("click", async (ev) => {
   if (action === "timerToggle") {
     const t = state.timer;
     if (t.start) { t.elapsed += Date.now() - t.start; t.start = null; } else { t.start = Date.now(); }
-    save(); renderTimer();
+    save(); renderAll();
   }
   if (action === "backupNow") { location.hash = "setup"; setTimeout(() => $("#exportBtn").click(), 50); }
   if (action === "snoozeNudge") { state.nudgeSnooze = todayISO(); save(); renderAll(); }
@@ -919,7 +1010,14 @@ $("#search").addEventListener("input", (ev) => {
 
 // ---- Keyboard shortcuts: "/" search, ← → previous/next lesson ----
 document.addEventListener("keydown", (ev) => {
+  if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === "k") { ev.preventDefault(); openJump(); return; }
+  if (ev.key === "Escape" && document.body.classList.contains("focus")) { setFocusMode(false); return; }
   if (/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName) || ev.metaKey || ev.ctrlKey || ev.altKey) return;
+  if (document.querySelector("dialog[open]")) return;
+  const pages = ["home", "learn", "review", "play", "log", "setup"];
+  if (/^[1-6]$/.test(ev.key)) { location.hash = pages[Number(ev.key) - 1]; return; }
+  if (ev.key === "?") { $("#keysDlg").showModal(); return; }
+  if ((ev.key === "f" || ev.key === "F") && currentView === "lesson") { setFocusMode(!document.body.classList.contains("focus")); return; }
   if (ev.key === "/") { ev.preventDefault(); location.hash = "learn"; setTimeout(() => $("#search").focus(), 0); }
   if (currentView === "lesson" && (ev.key === "ArrowLeft" || ev.key === "ArrowRight")) {
     const idx = ALL_TOPICS.findIndex((t) => t.id === currentTopic);
@@ -929,12 +1027,24 @@ document.addEventListener("keydown", (ev) => {
 });
 
 // ---- Reading progress bar, and marking a lesson as "read" once you reach its end ----
+let savePosTimer = null;
+window.addEventListener("scroll", () => {
+  $("#toTop").hidden = scrollY < innerHeight * 1.5;
+}, { passive: true });
 window.addEventListener("scroll", () => {
   const bar = $("#readbar");
   if (currentView !== "lesson") { bar.style.width = "0"; return; }
   const max = document.documentElement.scrollHeight - innerHeight;
   const pct = max > 0 ? Math.min(1, scrollY / max) : 1;
   bar.style.width = pct * 100 + "%";
+  const pctEl = $("#lessonPct");
+  if (pctEl) pctEl.textContent = Math.round(pct * 100) + "%";
+  // Remember your place (saved at most once a second).
+  if (pct > 0.03 && Math.abs((state.readPos[currentTopic] || 0) - pct) > 0.02) {
+    state.readPos[currentTopic] = Math.round(pct * 100) / 100;
+    clearTimeout(savePosTimer);
+    savePosTimer = setTimeout(save, 1000);
+  }
   const qs = $("#lesson #check-yourself");
   const reachedEnd = qs ? qs.getBoundingClientRect().top < innerHeight : pct > 0.9;
   if (reachedEnd && hasLesson(currentTopic) && !state.topics[currentTopic]?.read) {
@@ -1296,9 +1406,17 @@ At the end of each week, do the **week project** and tick it off.
 | **Review** | Spaced-repetition flashcards (1, 3, 7, 14, 30, 60 days) |
 | **Playground** | Run your own Python or JavaScript |
 | **Daily log** | Your journal: hours, what you learned, struggles, code links, notes |
-| **Setup** | Start date, daily goal, backup and restore |
+| **Setup** | Start date, daily goal, backup and restore, installing the app |
 
-Keyboard: \`/\` searches, and **←** and **→** move between lessons.
+## Getting around quickly
+
+- **Jump to…** (top right, or **Ctrl+K**): type a few letters of any page or lesson and press Enter.
+- On a phone, the **tab bar** at the bottom has Today, Learn, Review and Log. **More** has everything else.
+- In a lesson, the **bar at the bottom** shows how far you've read, with **← Previous** and **Next →**. On a phone or iPad you can also **swipe** left or right.
+- Reopen a lesson you didn't finish and press **Continue where you stopped**.
+- **Back** returns you to exactly where you were on the previous page. *Week N* at the top of a lesson takes you back to that topic in Learn.
+- **Focus** (or the **F** key) hides everything except the lesson.
+- Keys: **1–6** switch pages, \`/\` searches, **←/→** change lesson, **?** lists all shortcuts.
 
 ## Use it like an app
 
@@ -1333,7 +1451,88 @@ function renderGuide() {
 }
 
 // ===================================================================
-// 9. Start
+// 9. Getting around: "More" menu, Jump to…, focus mode, swipes, back to top
+// ===================================================================
+function openMore() { $("#moreSheet").hidden = false; $("#moreBtn").setAttribute("aria-expanded", "true"); }
+function closeMore() { $("#moreSheet").hidden = true; $("#moreBtn").setAttribute("aria-expanded", "false"); }
+
+function setFocusMode(on) {
+  document.body.classList.toggle("focus", on);
+  $("#exitFocus").hidden = !on;
+}
+
+$("#toTop").addEventListener("click", () => window.scrollTo({ top: 0, behavior: "smooth" }));
+
+// ---- Jump to…: type a few letters of any page or lesson, press Enter ----
+const PAGES = [
+  ["home", "Today", "Your next lesson, timer and progress"],
+  ["learn", "Learn", "The 12-week syllabus"],
+  ["review", "Review", "Spaced-repetition flashcards"],
+  ["play", "Playground", "Run Python or JavaScript"],
+  ["log", "Daily log", "Your study journal"],
+  ["setup", "Setup", "Start date, goal, backup, install"],
+  ["guide", "How to use this site", "The daily routine and every page explained"],
+];
+let jumpSel = 0;
+function jumpItems(q) {
+  q = q.trim().toLowerCase();
+  const pages = PAGES.map(([id, title, sub]) => ({ id, title, sub: "Page · " + sub }));
+  const lessons = ALL_TOPICS.map((t) => ({ id: t.id, title: t.title, sub: `Week ${t.week} · ${WEEK_BY_NUM[t.week].title}`, st: topicStatus(t.id) }));
+  if (!q) return [...pages, ...lessons.filter((l) => l.st === "todo").slice(0, 5)];
+  const words = q.split(/\s+/);
+  const match = (x) => words.every((w) => (x.title + " " + x.sub + " " + x.id).toLowerCase().includes(w));
+  return [...pages.filter(match), ...lessons.filter(match)].slice(0, 12);
+}
+function drawJump() {
+  const items = jumpItems($("#jumpInput").value);
+  jumpSel = Math.min(jumpSel, Math.max(0, items.length - 1));
+  $("#jumpList").innerHTML = items.length ? items.map((x, i) => `<a href="#${x.id}" role="option" class="${i === jumpSel ? "sel" : ""}" aria-selected="${i === jumpSel}">
+      <b>${esc(x.title)}</b> ${x.st && x.st !== "todo" ? `<span class="chip done">${x.st === "done" ? "Done" : "Skipped"}</span>` : ""}
+      <span class="small muted">${esc(x.sub)}</span></a>`).join("")
+    : `<p class="muted small">Nothing matches.</p>`;
+}
+function openJump() {
+  const dlg = $("#jumpDlg");
+  if (dlg.open) return;
+  $("#jumpInput").value = "";
+  jumpSel = 0;
+  drawJump();
+  dlg.showModal();
+  $("#jumpInput").focus();
+}
+$("#jumpBtn").addEventListener("click", openJump);
+$("#jumpInput").addEventListener("input", () => { jumpSel = 0; drawJump(); });
+$("#jumpInput").addEventListener("keydown", (ev) => {
+  const n = $$("#jumpList a").length;
+  if (ev.key === "ArrowDown") { ev.preventDefault(); jumpSel = (jumpSel + 1) % n; drawJump(); }
+  if (ev.key === "ArrowUp") { ev.preventDefault(); jumpSel = (jumpSel - 1 + n) % n; drawJump(); }
+  if (ev.key === "Enter") { ev.preventDefault(); $$("#jumpList a")[jumpSel]?.click(); }
+});
+$("#jumpList").addEventListener("click", (ev) => { if (ev.target.closest("a")) $("#jumpDlg").close(); });
+// Clicking the dark area around a dialog closes it.
+$$("dialog").forEach((d) => d.addEventListener("click", (ev) => { if (ev.target === d) d.close(); }));
+
+// ---- Swipe left/right on a lesson to go to the next/previous one (phones and tablets) ----
+let touch = null;
+$("#view-lesson").addEventListener("touchstart", (ev) => {
+  // Not when you're scrolling code or a table sideways.
+  if (ev.touches.length !== 1 || ev.target.closest("pre, table, .table-wrap, textarea, input")) { touch = null; return; }
+  touch = { x: ev.touches[0].clientX, y: ev.touches[0].clientY, t: Date.now() };
+}, { passive: true });
+$("#view-lesson").addEventListener("touchend", (ev) => {
+  if (!touch) return;
+  const dx = ev.changedTouches[0].clientX - touch.x;
+  const dy = ev.changedTouches[0].clientY - touch.y;
+  if (Math.abs(dx) > 90 && Math.abs(dy) < 50 && Date.now() - touch.t < 600) {
+    const idx = ALL_TOPICS.findIndex((t) => t.id === currentTopic);
+    const target = ALL_TOPICS[idx + (dx < 0 ? 1 : -1)];
+    if (target) location.hash = target.id;
+  }
+  touch = null;
+}, { passive: true });
+
+// ===================================================================
+// 10. Start
 // ===================================================================
 // Offline support: register the service worker (sw.js). Skipped where it isn't allowed.
 if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {

@@ -350,3 +350,98 @@ footer { padding-bottom: max(3rem, env(safe-area-inset-bottom)); }
 .nudge { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: .8rem; border-color: #efd3b8; background: #fbf0e6; }
 .net { position: fixed; right: 12px; bottom: max(12px, env(safe-area-inset-bottom)); z-index: 40; background: var(--ink); color: var(--bg); font-size: 13px; padding: .35rem .7rem; border-radius: 999px; }
 .net[hidden] { display: none; }
+
+/* ---------- Version 7 additions: getting around ---------- */
+:root { --tabbar-h: 0px; }
+.top { justify-content: flex-start; }
+.top .nav { margin-left: auto; }
+.jump-btn { display: inline-flex; align-items: center; gap: .45rem; background: var(--surface); border: 1px solid var(--line); border-radius: 999px; padding: .45rem .8rem; min-height: 40px; color: var(--muted); font: 14px var(--sans); cursor: pointer; }
+.jump-btn:hover { border-color: var(--accent); color: var(--ink); }
+kbd { font: 12px var(--mono); background: var(--sunk); border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 5px; padding: .05rem .35rem; color: var(--ink-2); }
+.linkish { background: none; border: 0; padding: 0; font: inherit; color: var(--accent); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+
+/* Phone tab bar */
+.tabbar { display: none; }
+.sheet { position: fixed; right: 10px; bottom: calc(var(--tabbar-h) + 10px); z-index: 45; background: var(--surface); border: 1px solid var(--line); border-radius: 14px; box-shadow: 0 10px 30px rgba(31, 30, 29, .15); padding: .4rem; display: grid; min-width: 220px; }
+.sheet[hidden] { display: none; }
+.sheet a, .sheet button { display: block; text-align: left; padding: .8rem 1rem; border-radius: 10px; color: var(--ink); text-decoration: none; background: none; border: 0; font: 500 16px var(--sans); cursor: pointer; }
+.sheet a:hover, .sheet button:hover, .sheet a.active { background: var(--sunk); }
+
+@media (max-width: 760px) {
+  :root { --tabbar-h: calc(60px + env(safe-area-inset-bottom)); }
+  .top .nav { display: none; }
+  .top { flex-wrap: nowrap; align-items: center; }
+  .jump-btn { margin-left: auto; }
+  .jump-btn kbd { display: none; }
+  .tabbar {
+    display: grid; grid-template-columns: repeat(5, 1fr); position: fixed; left: 0; right: 0; bottom: 0; z-index: 40;
+    height: var(--tabbar-h); padding-bottom: env(safe-area-inset-bottom);
+    background: color-mix(in srgb, var(--bg) 94%, transparent); backdrop-filter: blur(10px); border-top: 1px solid var(--line);
+  }
+  .tabbar a, .tabbar button {
+    position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+    color: var(--muted); text-decoration: none; font: 500 11px var(--sans); background: none; border: 0; cursor: pointer;
+  }
+  .tabbar svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linejoin: round; stroke-linecap: round; }
+  .tabbar button svg circle { fill: currentColor; stroke: none; }
+  .tabbar a.active { color: var(--accent); }
+  .tabbar .count:not(:empty) { position: absolute; top: 4px; left: calc(50% + 6px); margin: 0; font-size: 10px; padding: .05rem .35rem; }
+  body { padding-bottom: var(--tabbar-h); }
+  .toast { bottom: calc(var(--tabbar-h) + 12px); }
+  .net { bottom: calc(var(--tabbar-h) + 12px); }
+}
+
+/* Lesson bottom bar */
+.lesson-bar {
+  position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(var(--tabbar-h) + 12px); z-index: 35;
+  display: flex; align-items: center; gap: .25rem; padding: .3rem; border-radius: 999px;
+  background: color-mix(in srgb, var(--surface) 94%, transparent); backdrop-filter: blur(8px);
+  border: 1px solid var(--line); box-shadow: 0 6px 20px rgba(31, 30, 29, .1);
+}
+.lesson-bar[hidden] { display: none; }
+.lesson-bar a, .lesson-bar .off { padding: .45rem .9rem; border-radius: 999px; text-decoration: none; color: var(--ink); font: 500 14px var(--sans); white-space: nowrap; }
+.lesson-bar a:hover { background: var(--sunk); }
+.lesson-bar .mid { color: var(--muted); font-variant-numeric: tabular-nums; }
+.lesson-bar .off { color: var(--line); }
+body.in-lesson main { padding-bottom: 6rem; }
+@media (max-width: 480px) { .lesson-bar span:not(#lessonPct) { display: none; } }
+
+.to-top { position: fixed; right: 14px; bottom: calc(var(--tabbar-h) + 70px); z-index: 34; width: 44px; height: 44px; border-radius: 50%; border: 1px solid var(--line); background: var(--surface); color: var(--ink); font-size: 20px; cursor: pointer; box-shadow: 0 4px 14px rgba(31, 30, 29, .1); }
+.to-top[hidden] { display: none; }
+
+/* Quick actions on Today */
+.quick { display: flex; flex-wrap: wrap; gap: .5rem; margin: -.25rem 0 1rem; }
+.qa-btn { display: inline-flex; align-items: center; gap: .35rem; background: var(--surface); border: 1px solid var(--line); border-radius: 999px; padding: .55rem 1rem; color: var(--ink); text-decoration: none; font: 500 14px var(--sans); cursor: pointer; min-height: 40px; }
+.qa-btn:hover { border-color: var(--accent); }
+
+/* Learn: week index */
+.week-index { display: flex; flex-wrap: wrap; gap: .35rem; margin-bottom: 1rem; }
+.wk { font: 600 13px var(--sans); padding: .4rem .65rem; border-radius: 8px; border: 1px solid var(--line); background: var(--surface); color: var(--ink-2); cursor: pointer; min-height: 34px; }
+.wk:hover { border-color: var(--accent); }
+.wk.done { background: var(--done-soft); color: var(--done); border-color: transparent; }
+.wk.cur { background: var(--accent); color: #fff; border-color: var(--accent); }
+.topic.flash { animation: flash 1.6s ease; border-radius: 8px; }
+@keyframes flash { 0%, 40% { background: var(--accent-soft); } 100% { background: transparent; } }
+
+/* Lesson: continue, focus mode */
+.resume { display: block; width: 100%; margin: 0 0 1rem; padding: .7rem 1rem; border-radius: 10px; border: 1px dashed var(--accent); background: var(--accent-soft); color: var(--accent-hover); font: 600 15px var(--sans); cursor: pointer; text-align: left; }
+body.focus .top, body.focus .tabbar, body.focus footer, body.focus .lesson-meta, body.focus .crumbs, body.focus .resume { display: none !important; }
+body.focus main { padding-top: 3rem; }
+.exit-focus { position: fixed; top: max(10px, env(safe-area-inset-top)); right: 12px; z-index: 50; background: var(--surface); border: 1px solid var(--line); border-radius: 999px; padding: .4rem .8rem; font: 500 13px var(--sans); color: var(--muted); cursor: pointer; }
+.exit-focus[hidden] { display: none; }
+
+/* Dialogs (Jump to…, shortcuts) */
+.dlg { border: 1px solid var(--line); border-radius: 16px; padding: 1rem; width: min(560px, calc(100vw - 24px)); background: var(--surface); color: var(--ink); box-shadow: 0 20px 60px rgba(31, 30, 29, .25); margin-top: 12vh; }
+.dlg::backdrop { background: rgba(31, 30, 29, .35); }
+.dlg input { margin: 0; font-size: 17px; }
+.jump-list { margin-top: .6rem; max-height: 55vh; overflow-y: auto; }
+.jump-list a { display: block; padding: .6rem .7rem; border-radius: 8px; text-decoration: none; color: var(--ink); }
+.jump-list a .small { display: block; }
+.jump-list a.sel, .jump-list a:hover { background: var(--accent-soft); }
+.dlg td { border: 0; padding: .4rem .5rem; }
+
+/* Page changes: the browser's cross-fade replaces the older fade-in where supported. */
+::view-transition-old(root), ::view-transition-new(root) { animation-duration: .18s; }
+@media print { .tabbar, .lesson-bar, .to-top, .jump-btn, .sheet, .exit-focus { display: none !important; } }
+.tabbar .count:empty { display: none; }
+.tabbar #moreBtn.active { color: var(--accent); }

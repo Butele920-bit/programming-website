@@ -87,3 +87,18 @@ Each version adds at least 10 improvements over the previous one.
 11. **"Offline · still saving" label** appears when the internet drops.
 12. **No GitHub error page**: a mistyped address returns to the site (`404.html`).
 13. Page description and theme colour for link previews and the browser bar.
+
+## Version 7: easier to use and faster to get around
+1. **Tab bar on phones**: Today, Learn, Review and Log sit at the bottom of the screen, where your thumb is, with the number of review cards due. **More** opens Playground, Setup and the guide.
+2. **Jump to…** (the search pill at the top, or Ctrl+K): type a few letters of any page or lesson, use ↑ ↓ and press Enter.
+3. **Back returns you to the same place**: each page remembers how far down you had scrolled.
+4. **Lesson bar** at the bottom of every lesson: ← Previous, how far you've read (%), and Next →.
+5. **Swipe** left or right on a lesson to go to the next or previous one (phones and tablets). Swiping inside code or tables still scrolls them.
+6. **Continue where you stopped**: reopen a half-read lesson and one tap takes you back to your place.
+7. **"Mark as done & go to next"**: one button finishes a lesson and opens the next.
+8. **Back to the week**: the *Week N* link at the top of a lesson (and in the lesson bar) opens Learn with that week expanded and the topic highlighted.
+9. **Week index** on Learn: W1 to W12 buttons jump straight to any week. ✓ marks finished weeks, and your current week is highlighted and opened for you on your first visit.
+10. **Quick actions** on Today: start the timer, review due cards, write today's log, or open the Playground in one tap.
+11. **Focus mode** (the Focus button or the F key) hides everything except the lesson. Esc or "Exit focus mode" brings it back.
+12. **Keyboard shortcuts**: 1–6 switch pages and ? shows the list. There's also a shortcuts window in the footer and the More menu.
+13. **Back to top** button on long pages, and a smooth cross-fade between pages (turned off if you prefer reduced motion).

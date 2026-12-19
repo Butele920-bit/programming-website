@@ -183,3 +183,28 @@ Each version adds at least 10 improvements over the previous one.
 13. **README rewritten** with screenshots (in `docs/screenshots/`) of Today, a checked exercise, an exam, results, and the phone layout. Screenshots that had been committed to the top folder by mistake were removed.
 14. **Guide updated**: the topic steps, the week summary, and how to check exercises and questions after editing them.
 15. **Accessibility**: each exam question is announced as "Question N of M", and the topic steps say "done" or "to do" for screen readers.
+
+## Version 11: check AI code, grades, transcript and practice sessions
+1. **33 "AI-written code" questions** (🤖), in 32 topics from the shell to SQL, security and shipping. Each shows a short program "an AI wrote" and asks what's wrong with it: a bug, a security hole, a wrong output, a slow algorithm. Every one was checked by running the code for real (one, about shipping, is a judgement question).
+2. **Code inside questions** is shown as a proper code block in quizzes, exams and results. Quiz code has no Run or Copy button, because running it would give the answer away.
+3. **AI code review round** on the Exams page: 10 random 🤖 questions, untimed, with the answer after each one. It uses the topics you've studied, or all of them if you've only just started.
+4. **Grades A–F** on exam results, exam cards and the history table: A 90%+, B 80%+ (the pass mark), C 70%+, D 60%+, F below.
+5. **Transcript page**, like a university one:
+   - every week with topics finished, quiz average, practice solved, best exam and grade;
+   - the mid-term and final;
+   - your average, **GPA** and exams passed;
+   - **Print the transcript**.
+6. **Certificate of completion**, unlocked by passing the final: your name (typed in, saved), the final score and grade, GPA and date. **Print or save as PDF** prints only the certificate.
+7. Before then, the certificate box shows **how far you are**: week exams passed, mid-term, final.
+8. **Exam dates**: every exam has a planned date in your 90-day plan (the last day of its week; the mid-term after week 6; the final on day 90). Cards show it, coloured when it's soon or past.
+9. **Today shows your next exam** and its planned date in *This week*.
+10. **Practice sessions**: one exercise at a time with **Previous / Next** (or ← →), a progress bar, and a summary at the end with **Try the unsolved again**. A session survives a reload.
+11. Start a session from:
+    - **Start a session** on the Practice page, which uses the filters (e.g. only unsolved *Predict the output*);
+    - **One by one →** on every week of the Practice page;
+    - **Practise the week, one by one** on every week in Learn.
+12. **Retry the ones I missed** on every exam result: an instant practice round with just the questions you got wrong.
+13. **Jump to…** lists the lessons you opened most recently before you type anything.
+14. **"What's new" lists only what's new for you**: version 11 news if you saw version 10, both if you're coming from an older version.
+15. **Every exercise now verified in real Python in the browser**, including the 8 SQL and password-hashing ones that could only be checked offline before: each solution passes and each starter fails.
+16. **Phone layout**: the transcript shows course, best exam and grade on small screens. **Guide**, keyboard list and README updated.

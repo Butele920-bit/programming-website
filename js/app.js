@@ -15,8 +15,8 @@
 // ===================================================================
 
 const STORAGE_KEY = "codeJourney.v1";   // keep this key so old progress still loads
-const DATA_VERSION = 9;
-const APP_VERSION = 10;                  // shown in the footer; bump to show the "What's new" card again                  // bump when the saved format changes, and add a step to migrate()
+const DATA_VERSION = 10;                 // bump when the saved format changes, and add a step to migrate()
+const APP_VERSION = 11;                  // shown in the footer; bump to show the "What's new" card again
 const TOTAL_DAYS = 90;
 
 function defaultState() {
@@ -45,6 +45,9 @@ function defaultState() {
     exams: { history: [], current: null, fixed: 0 },   // finished exams, the one in progress, mistakes cleared
     seenVersion: APP_VERSION,   // the last version whose "What's new" card you closed
     mistakes: {},      // the mistakes notebook: { "q:topicId#n" or "p:topicId#n": { n: times wrong, date } }
+    session: null,     // the practice session in progress: { title, sub, keys: ["topicId#n"], idx, start, solvedAtStart }
+    recent: [],        // lessons you opened most recently (for Jump to…), newest first
+    name: "",          // the name printed on your certificate
     version: DATA_VERSION,
   };
 }
@@ -167,6 +170,13 @@ function weekQuestions(week) {
 
 // Inline-only Markdown (for short text such as questions): reuse the lesson renderer and strip the <p>.
 const md1 = (text) => renderMarkdown(text).replace(/^<p>|<\/p>$/g, "");
+// A question that may hold a code block (the "AI-written code" ones): full Markdown, with an optional prefix such as "3.".
+function mdQ(text, prefix = "") {
+  if (!String(text).includes("```")) return prefix + md1(text);
+  return renderMarkdown(text).replace(/^<p>/, "<p>" + prefix);
+}
+// Just the first line of a question, for lists ("🤖 AI-written code. What's wrong?").
+const qTitle = (text) => String(text).split("```")[0].trim();
 
 function addDays(iso, n) {
   const d = new Date(iso + "T00:00");
@@ -248,6 +258,8 @@ const RENDERERS = {
   practice: () => renderPracticePage(),
   exams: () => renderExams(),
   exam: () => renderExam(),
+  transcript: () => renderTranscript(),
+  session: () => renderSession(),
   play: () => {},
 };
 function renderAll() {
@@ -278,16 +290,10 @@ function renderHome() {
     <div class="btn-row" style="margin:0"><button class="btn" data-action="welcomeDone">Start learning</button></div>
   </div>`;
 
-  $("#news").innerHTML = state.welcomed && (state.seenVersion || 0) < APP_VERSION ? `<div class="card news">
+  const news = Object.keys(NEWS).map(Number).filter((v) => v > (state.seenVersion || 0)).sort((a, b) => b - a).flatMap((v) => NEWS[v]).slice(0, 8);
+  $("#news").innerHTML = state.welcomed && news.length ? `<div class="card news">
     <div class="news-head"><span class="chip accent">New in version ${APP_VERSION}</span><b>What's new since you last visited</b></div>
-    <ul>
-      <li><b>Exams</b>: a timed exam for every week, plus a mid-term and a final. Pass a week exam (80%) to skip that week. <a href="#exams">Open Exams</a></li>
-      <li><b>Quick quiz</b> at the end of every lesson, marked instantly with an explanation for each answer.</li>
-      <li><b>Practice</b>: ${ALL_PRACTICE.length} exercises checked automatically, 2–3 after every topic. <a href="#practice">Open Practice</a></li>
-      <li><b>Mistakes notebook</b>: everything you got wrong, collected so you can practise it again.</li>
-      <li><b>Faster getting around</b>: <b>Jump to…</b> (Ctrl K), a tab bar on phones, and <b>Continue where you stopped</b> in lessons.</li>
-      <li><b>Works offline and installs like an app</b>: on iPad, Safari → Share → <b>Add to Home Screen</b>.</li>
-    </ul>
+    <ul>${news.map((x) => `<li>${x}</li>`).join("")}</ul>
     <div class="btn-row" style="margin:0"><a class="btn small" href="#guide">Read the guide</a>
       <button type="button" class="btn small ghost" data-action="newsDone">Got it</button></div>
   </div>` : "";
@@ -379,7 +385,8 @@ function renderHome() {
   $("#thisWeek").innerHTML = `
     <div class="bar-row"><span>Hours</span><div class="bar"><div style="width:${Math.min(100, (weekHours / goal) * 100)}%"></div></div><span>${weekHours.toFixed(1)}/${goal}</span></div>
     <p class="small" style="margin:.6rem 0 0">${daysLogged} of 7 days logged · ${weekDone} topic${weekDone === 1 ? "" : "s"} finished · ${dueCards().length} review cards due</p>
-    <p class="small muted" style="margin:.4rem 0 0">${finishText}</p>`;
+    <p class="small muted" style="margin:.4rem 0 0">${finishText}</p>
+    ${nextExamHTML()}`;
 
   // Hours per plan week (12 bars).
   const perWeek = Array(12).fill(0);
@@ -512,6 +519,7 @@ function renderLearn() {
           <button class="btn small ghost" data-action="${allSkipped ? "unskipWeek" : "skipWeek"}" data-week="${w.week}">
             ${allSkipped ? "Un-skip this week" : "I know this whole week, skip it"}</button>
           ${weekQuestions(w.week).length ? `<button class="btn small ghost" data-action="testWeek" data-week="${w.week}">Self-graded test</button>` : ""}
+          ${ALL_PRACTICE.some((x) => x.week === w.week) ? `<button class="btn small ghost" data-action="sessionStart" data-week="${w.week}">🧩 Practise the week, one by one</button>` : ""}
         </div>
         <div class="test-area" id="test-${w.week}">${testOpen.has(w.week) ? renderTest(w.week) : ""}</div>
         ${topics}
@@ -636,6 +644,7 @@ function renderLesson(id) {
 
   // A "Copy" button on every code block.
   $$("#lesson pre").forEach((pre) => {
+    if (pre.closest("#quiz")) return;   // quiz code is to read, not to run (Run would give the answer away)
     const b = document.createElement("button");
     b.className = "copy";
     b.type = "button";
@@ -812,10 +821,14 @@ function showPage() {
   if (TOPIC_BY_ID[hash]) {
     currentView = "lesson";
     currentTopic = hash;
-    if (state.lastLesson !== hash) { state.lastLesson = hash; save(); }
+    if (state.lastLesson !== hash || state.recent[0] !== hash) {
+      state.lastLesson = hash;
+      state.recent = [hash, ...(state.recent || []).filter((x) => x !== hash)].slice(0, 6);
+      save();
+    }
     renderLesson(hash);
   } else {
-    currentView = ["home", "learn", "practice", "exams", "exam", "review", "play", "log", "setup", "guide"].includes(hash) ? hash : "home";
+    currentView = ["home", "learn", "practice", "exams", "exam", "transcript", "session", "review", "play", "log", "setup", "guide"].includes(hash) ? hash : "home";
   }
   if (currentView !== "exam") { examShow = null; examIntro = null; }
   if (currentView !== "lesson") RENDERERS[currentView]();
@@ -823,11 +836,11 @@ function showPage() {
   updateExamClock();
   $$(".view").forEach((v) => v.classList.toggle("active", v.id === "view-" + currentView));
   $$("[data-nav]").forEach((a) => {
-    const on = a.dataset.nav === currentView || (currentView === "lesson" && a.dataset.nav === "learn") || (currentView === "exam" && a.dataset.nav === "exams");
+    const on = a.dataset.nav === currentView || (currentView === "lesson" && a.dataset.nav === "learn") || (["exam", "transcript"].includes(currentView) && a.dataset.nav === "exams") || (currentView === "session" && a.dataset.nav === "practice");
     a.classList.toggle("active", on);
     on ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current");
   });
-  $("#moreBtn").classList.toggle("active", ["exams", "exam", "play", "setup", "guide"].includes(currentView));
+  $("#moreBtn").classList.toggle("active", ["exams", "exam", "transcript", "play", "setup", "guide"].includes(currentView));
   $("#lessonBar").hidden = currentView !== "lesson";
   document.body.classList.toggle("in-lesson", currentView === "lesson");
   if (currentView !== "lesson") setFocusMode(false);
@@ -841,7 +854,7 @@ function showPage() {
     target.classList.add("flash");
     setTimeout(() => target.classList.remove("flash"), 1600);
   } else {
-    window.scrollTo(0, currentView === "lesson" || currentView === "exam" ? 0 : scrollMem[viewKey()] || 0);
+    window.scrollTo(0, ["lesson", "exam", "session"].includes(currentView) ? 0 : scrollMem[viewKey()] || 0);
   }
   backToTopic = null;
   // Move keyboard and screen-reader focus to the new page's heading.
@@ -925,6 +938,7 @@ document.addEventListener("click", async (ev) => {
   if (!btn) return;
   const { action, id } = btn.dataset;
   if (EXAM_ACTIONS.has(action)) { examAction(btn); return; }
+  if (SESSION_ACTIONS.has(action)) { sessionAction(btn); return; }
 
   if (action === "done") {
     setTopic(id, { status: "done", date: todayISO() });
@@ -1237,6 +1251,7 @@ function mergeState(cur, inc) {
     out.practice[k] = { ...t, ...v, passed: !!(v.passed || t.passed), attempts: Math.max(v.attempts || 0, t.attempts || 0),
       helped: (v.passed && !v.helped) || (t.passed && !t.helped) ? false : !!(v.helped || t.helped) };
   }
+  out.name = cur.name || inc.name || "";
   out.quiz = { ...(inc.quiz || {}) };
   for (const [k, v] of Object.entries(cur.quiz || {})) if (!out.quiz[k] || v.best >= out.quiz[k].best) out.quiz[k] = v;
   const seen = new Set((cur.exams?.history || []).map((e) => e.at));
@@ -1539,6 +1554,10 @@ At the bottom of every lesson there are **2–3 practice exercises** that the si
 Stuck? Use **Hint** (one at a time), then **Show solution**, which also explains *why*. Your code is saved as you type.
 **Ctrl+Enter** checks. The **Practice** page shows every exercise, what you've solved, and a **Next unsolved** button.
 
+**Practice sessions** give you one exercise at a time, with **Previous / Next** (or the **←/→** keys) and a progress bar.
+Start one with **Start a session** on the Practice page (it uses the filters, so you can do *only Predict the output*, say)
+or with **Practise the week, one by one** on any week in Learn. At the end you see what you solved and can retry the rest.
+
 ## Quizzes and exams
 
 | Test | Where | Questions | Time | Marked |
@@ -1547,12 +1566,27 @@ Stuck? Use **Hint** (one at a time), then **Show solution**, which also explains
 | **Week exam** | Learn (each week) or Exams | 15: 12 multiple choice + 3 typed | 20 min | when you submit · pass 80% |
 | **Mid-term** | Exams | 30 from weeks 1–6 | 45 min | when you submit · pass 80% |
 | **Final** | Exams | 45 from all 12 weeks | 75 min | when you submit · pass 80% |
+| **AI code review** | Exams | 10 "find the bug" questions | none | instantly, with the explanation |
 
 - Exams draw questions **at random**, spread over every topic, and shuffle the answers, so each retake is a new exam.
 - During an exam: one question at a time, **flag** the ones you're unsure of, jump around with the numbered squares. Keys **A–D** answer, **←/→** move, **F** flags.
 - Answers save as you go. You can leave and come back, but **the clock keeps running**; at 0:00 the exam is submitted for you.
 - The **results** show your score, a bar for every topic (weak ones are listed as *Study these again*), and every question with the right answer and *why*.
 - Every wrong answer goes into your **mistakes notebook** (on the Exams page). **Practise my mistakes** asks only those questions; get one right and it leaves the notebook.
+- After an exam, **Retry the ones I missed** asks just the questions you got wrong, with the answer shown straight away.
+- Every exam has a **planned date** (📅 on its card) so you stay on the 90-day plan; Today shows the next one.
+
+### 🤖 Checking AI-written code
+
+Some quiz questions start with 🤖 **AI-written code**. They show a short program "an AI wrote" with something wrong in it:
+a bug, a security hole, a wrong output, a slow algorithm. Finding it is exactly the skill you need to check AI code for real.
+They appear in lesson quizzes and exams, and **AI code review** on the Exams page gives you 10 at a time.
+
+### Grades and the transcript
+
+Every exam gets a grade: **A** 90%+, **B** 80%+ (the pass mark), **C** 70%+, **D** 60%+, **F** below.
+The **Transcript** (Exams → *Transcript & certificate*) lists every week with your topics, quiz average, practice and best exam,
+plus the mid-term and final, your average and your **GPA**. Pass the final and you get a **certificate** with your name to print or save as PDF.
 
 ## Skipping what you already know
 
@@ -1568,7 +1602,8 @@ Stuck? Use **Hint** (one at a time), then **Show solution**, which also explains
 | **Today** | Next lesson, timer, today's goal ring, stats, hours per week, achievements |
 | **Learn** | The 12-week syllabus, search, bookmarks, week exams |
 | **Practice** | Every exercise, what you've solved, next unsolved |
-| **Exams** | Week exams, mid-term, final, scores over time, mistakes notebook |
+| **Exams** | Week exams, mid-term, final, AI code review, scores over time, mistakes notebook |
+| **Transcript** | Your grades (A–F), GPA and certificate |
 | **Review** | Spaced-repetition flashcards (1, 3, 7, 14, 30, 60 days) |
 | **Playground** | Run your own Python or JavaScript |
 | **Daily log** | Your journal: hours, what you learned, struggles, code links, notes |
@@ -1576,7 +1611,7 @@ Stuck? Use **Hint** (one at a time), then **Show solution**, which also explains
 
 ## Getting around quickly
 
-- **Jump to…** (top right, or **Ctrl+K**): type a few letters of any page or lesson and press Enter.
+- **Jump to…** (top right, or **Ctrl+K**): type a few letters of any page or lesson and press Enter. Before you type, it lists the lessons you opened recently.
 - On a phone, the **tab bar** at the bottom has Today, Learn, Practice, Review and Log. **More** has Exams and everything else.
 - In a lesson, the **bar at the bottom** shows how far you've read, with **← Previous** and **Next →**. On a phone or iPad you can also **swipe** left or right.
 - Reopen a lesson you didn't finish and press **Continue where you stopped**.
@@ -1750,7 +1785,9 @@ function recordPractice(card, passed, total, okCount) {
   card.querySelector(".p-status").innerHTML = p.passed
     ? `<span class="chip done">✓ Solved${p.helped ? " with the solution" : ""}</span>`
     : `<span class="chip">${p.attempts} attempt${p.attempts === 1 ? "" : "s"}</span>`;
-  if (first) {
+  updateSessionBar();
+  if (first && currentView === "session") notify("Solved! 🎉 Press Next when you're ready.");
+  else if (first) {
     const left = practiceFor(topic).filter((_, n) => !state.practice[`${topic}#${n}`]?.passed).length;
     notify(left ? `Solved! ${left} more exercise${left === 1 ? "" : "s"} in this topic.` : "Solved! That's every exercise in this topic. 🎉");
   }
@@ -1931,7 +1968,8 @@ function renderPracticePage() {
     if (!rows) return "";
     const all = w.topics.flatMap((tp) => practiceFor(tp.id).map((_, n) => state.practice[`${tp.id}#${n}`]?.passed));
     return `<div class="card p-week"><div class="p-week-head"><span class="num">W${w.week}</span><h3>${esc(w.title)}</h3>
-      <span class="chip ${all.every(Boolean) ? "done" : ""}">${all.filter(Boolean).length}/${all.length}</span></div>${rows}</div>`;
+      <span class="chip ${all.every(Boolean) ? "done" : ""}">${all.filter(Boolean).length}/${all.length}</span>
+      <button type="button" class="linkish small" data-action="sessionStart" data-week="${w.week}">One by one →</button></div>${rows}</div>`;
   }).join("") || `<p class="muted">Nothing here yet.</p>`;
 }
 
@@ -1995,6 +2033,8 @@ const PAGES = [
   ["learn", "Learn", "The 12-week syllabus"],
   ["practice", "Practice", "Exercises checked automatically"],
   ["exams", "Exams", "Week exams, mid-term, final and your mistakes notebook"],
+  ["transcript", "Transcript", "Your grades, GPA and certificate"],
+  ["session", "Practice session", "One exercise at a time"],
   ["review", "Review", "Spaced-repetition flashcards"],
   ["play", "Playground", "Run Python or JavaScript"],
   ["log", "Daily log", "Your study journal"],
@@ -2006,7 +2046,11 @@ function jumpItems(q) {
   q = q.trim().toLowerCase();
   const pages = PAGES.map(([id, title, sub]) => ({ id, title, sub: "Page · " + sub }));
   const lessons = ALL_TOPICS.map((t) => ({ id: t.id, title: t.title, sub: `Week ${t.week} · ${WEEK_BY_NUM[t.week].title}`, st: topicStatus(t.id) }));
-  if (!q) return [...pages, ...lessons.filter((l) => l.st === "todo").slice(0, 5)];
+  if (!q) {
+    const recent = (state.recent || []).filter((id) => TOPIC_BY_ID[id]).slice(0, 4);
+    const rec = recent.map((id) => ({ ...lessons.find((l) => l.id === id), sub: `Recently opened · Week ${TOPIC_BY_ID[id].week}` }));
+    return [...rec, ...pages, ...lessons.filter((l) => l.st === "todo" && !recent.includes(l.id)).slice(0, 5)];
+  }
   const words = q.split(/\s+/);
   const match = (x) => words.every((w) => (x.title + " " + x.sub + " " + x.id).toLowerCase().includes(w));
   return [...pages.filter(match), ...lessons.filter(match)].slice(0, 12);
@@ -2109,7 +2153,7 @@ function itemCorrect(it, a) {
   if (it.kind === "predict") return normOut(a) === normOut(it.x.answer);
   return shortOk(it.x, a);
 }
-const itemText = (it) => (it.kind === "mcq" ? it.q : `${it.kind === "predict" ? "Predict the output" : "Short answer"}: ${it.x.title}`);
+const itemText = (it) => (it.kind === "mcq" ? qTitle(it.q) : `${it.kind === "predict" ? "Predict the output" : "Short answer"}: ${it.x.title}`);
 const answered = (a) => a !== undefined && a !== null && String(a).trim() !== "";
 
 // ---- The mistakes notebook: questions you got wrong, until you get them right ----
@@ -2146,7 +2190,7 @@ function quizQHTML(id, i) {
   const pick = quizRun.picks[i];
   const done = pick !== undefined;
   return `<div class="qq ${done ? (pick === 0 ? "ok" : "bad") : ""}" data-qq="${i}" tabindex="-1">
-    <div class="qq-text"><b>${i + 1}.</b> ${md1(q[0])}</div>
+    <div class="qq-text">${mdQ(q[0], `<b>${i + 1}.</b> `)}</div>
     <div class="opts" role="group" aria-label="Question ${i + 1} answers">${quizRun.orders[i].map((o, k) => `<button type="button"
       class="opt ${done && o === 0 ? "right" : ""} ${done && o === pick && pick !== 0 ? "wrong" : ""}" data-quiz="${i}" data-o="${o}" ${done ? "disabled" : ""}>
       <span class="letter">${LETTERS[k]}</span><span class="otext">${md1(q[1][o])}</span></button>`).join("")}</div>
@@ -2195,6 +2239,14 @@ function quizChip(id) {
 function examDef(id) {
   if (id === "mid") return { id, title: "Mid-term exam", sub: "Weeks 1–6", weeks: [1, 2, 3, 4, 5, 6], total: 30, typed: 4, mins: 45 };
   if (id === "final") return { id, title: "Final exam", sub: `All ${SYLLABUS.length} weeks`, weeks: SYLLABUS.map((w) => w.week), total: 45, typed: 5, mins: 75 };
+  if (id === "drill-ai") return { id, title: "AI code review", sub: "Find what's wrong in code an AI wrote", drill: true, aiReview: true, weeks: SYLLABUS.map((w) => w.week), total: 10, typed: 0, mins: 0 };
+  // "retry-<time>": the questions you missed in one exam, again, with the answers shown straight away.
+  if (/^retry-\d+$/.test(id)) {
+    const e = state.exams.history.find((h) => h.at === Number(id.slice(6)));
+    const refs = e ? e.items.filter((x) => !x[2]).map((x) => x[0]).filter((r) => examItem(r)) : [];
+    return { id, title: "Retry what I missed", sub: e ? `${examDef(e.id)?.title || "Exam"} · ${e.date}` : "", drill: true, retryOf: e?.at, refs,
+      weeks: [], total: refs.length, typed: refs.filter((r) => r.startsWith("p:")).length, mins: 0 };
+  }
   if (id === "mistakes") return { id, title: "Mistakes practice", sub: "Questions you got wrong before", drill: true, fromMistakes: true, total: 15, typed: 0, mins: 0 };
   // "drill-week-N": untimed practice for a week, with the answer shown after each question. Not counted as an exam.
   if (/^drill-week-\d+$/.test(id)) {
@@ -2209,6 +2261,9 @@ function examDef(id) {
 // Which questions an exam can use, and how many of each kind it will ask.
 function examPool(def) {
   if (def.fromMistakes) return { mcq: mistakeRefs().map((ref) => ({ ref, topic: examItem(ref).topic })), typed: [] };
+  const withTopic = (refs) => refs.map((ref) => ({ ref, topic: examItem(ref).topic }));
+  if (def.retryOf) return { mcq: withTopic(def.refs.filter((r) => r.startsWith("q:"))), typed: withTopic(def.refs.filter((r) => r.startsWith("p:"))) };
+  if (def.aiReview) return { mcq: reviewPool().use, typed: [] };
   const topics = ALL_TOPICS.filter((t) => def.weeks.includes(t.week));
   return {
     mcq: topics.flatMap((t) => quizFor(t.id).map((_, n) => ({ ref: `q:${t.id}#${n}`, topic: t.id }))),
@@ -2306,6 +2361,16 @@ function examIntroHTML(def) {
     ? [`You see the right answer and the explanation <b>straight after</b> each question.`,
        `Get a question right and it <b>leaves the notebook</b>. Get it wrong and it stays for next time.`,
        `No time limit. Take your time and read every explanation.`]
+    : def.aiReview
+    ? [`Each question shows code that "an AI wrote". Find the bug, the security hole or the wrong output, as you would before trusting it.`,
+       ((rp) => rp.use === rp.all && rp.studied.length < rp.all.length
+         ? `You haven't studied many topics yet, so some questions come from later weeks. Skip what you can't read yet.`
+         : `Questions come from the ${new Set(rp.use.map((x) => x.topic)).size} topics you've studied.`)(reviewPool()),
+       `You see the right answer and the explanation <b>straight after</b> each question. No time limit, and it doesn't count as an exam.`]
+    : def.retryOf
+    ? [`The ${plan.total} question${plan.total === 1 ? "" : "s"} you missed in your ${esc(def.sub)} exam, again.`,
+       `You see the right answer and the explanation <b>straight after</b> each question. Right answers leave your mistakes notebook.`,
+       `No time limit, and it doesn't count as an exam.`]
     : def.drill
     ? [`A warm-up for the week ${def.practiceFor} exam: ${plan.total} random questions from the week.`,
        `You see the right answer and the explanation <b>straight after</b> each question.`,
@@ -2358,7 +2423,7 @@ function examTakingHTML(cur) {
   let body = "";
   if (!it) body = `<p class="muted">This question no longer exists. Skip it.</p>`;
   else if (it.kind === "mcq") {
-    body = `<div class="eq-text">${md1(it.q)}</div>
+    body = `<div class="eq-text">${mdQ(it.q)}</div>
       <div class="opts" role="radiogroup" aria-label="Answers">${cur.orders[i].map((o, k) => {
         const sel = answered(a) && Number(a) === o;
         const mark = locked ? (o === 0 ? "right" : sel ? "wrong" : "") : "";
@@ -2512,7 +2577,7 @@ function examResultHTML(e) {
     <div class="eyebrow">${esc(def.title)} · ${esc(e.date)}</div>
     <h1>${headline}</h1>
     <div class="score-row">
-      <div class="score-big">${e.pct}%</div>
+      <div class="score-big">${e.pct}%${def.drill ? "" : gradeBadge(e.pct)}</div>
       <div><b>${e.score} of ${e.total} correct</b>
         <div class="small muted">${sub}</div>
         ${prevBest !== null && !def.drill ? `<div class="small muted">${e.pct > prevBest ? `New best! Previous best ${prevBest}%.` : `Your best: ${Math.max(prevBest, e.pct)}%.`}</div>` : ""}
@@ -2523,7 +2588,8 @@ function examResultHTML(e) {
     ${weak.length && !def.drill ? `<p class="exam-study"><b>Study these again:</b> ${weak.map((t) => `<a href="#${t.id}">${esc(t.title)}</a>`).join(" · ")}</p>` : ""}
     <div class="btn-row" style="margin:0">
       ${def.practiceFor ? `<button type="button" class="btn" data-action="examIntro" data-exam="week-${def.practiceFor}">Take the week ${def.practiceFor} exam</button>` : ""}
-      <button type="button" class="btn ${def.practiceFor ? "ghost" : ""}" data-action="examIntro" data-exam="${esc(e.id)}">${def.drill ? "Practise again" : "Retake with new questions"}</button>
+      ${missed && !def.fromMistakes && !def.retryOf ? `<button type="button" class="btn" data-action="beginExam" data-exam="retry-${e.at}">Retry the ${missed} I missed</button>` : ""}
+      <button type="button" class="btn ${def.practiceFor || (missed && !def.fromMistakes && !def.retryOf) ? "ghost" : ""}" data-action="examIntro" data-exam="${esc(e.id)}">${def.drill ? "Practise again" : "Retake with new questions"}</button>
       ${nMistakes && !def.drill ? `<button type="button" class="btn ghost" data-action="examIntro" data-exam="mistakes">Practise my mistakes (${nMistakes})</button>` : ""}
       <a class="btn ghost" href="#exams">All exams</a>
     </div>
@@ -2545,7 +2611,7 @@ function reviewItemHTML({ it, a, ok }, i) {
   let body;
   if (it.kind === "mcq") {
     const order = seededOrder(it.ref, it.options.length);
-    body = `<div class="eq-text">${md1(it.q)}</div>
+    body = `<div class="eq-text">${mdQ(it.q)}</div>
       <ul class="rv-opts">${order.map((k) => {
         const mine = a !== null && Number(a) === k;
         return `<li class="${k === 0 ? "right" : mine ? "wrong" : ""}"><span>${md1(it.options[k])}</span>
@@ -2600,13 +2666,22 @@ function renderExams() {
       <div class="ec-head">${def.week ? `<span class="num">W${def.week}</span>` : `<span class="num big">${id === "mid" ? "½" : "★"}</span>`}
         <div><h3>${esc(def.week ? def.sub : def.title)}</h3><div class="small muted">${def.week ? "" : esc(def.sub) + " · "}${plan.total} questions · ${def.mins} min</div></div></div>
       <div class="ec-best">${best !== null ? `<div class="bar ${passed ? "pass" : ""}"><div style="width:${best}%"></div></div>
-        <span class="small">best <b>${best}%</b> · ${tries.length} attempt${tries.length === 1 ? "" : "s"}</span>` : `<span class="small muted">Not taken yet</span>`}
+        <span class="small">best <b>${best}%</b> ${gradeBadge(best)} · ${tries.length} attempt${tries.length === 1 ? "" : "s"}</span>` : `<span class="small muted">Not taken yet</span>`}
+        ${dueHTML(id)}
         ${def.week ? `<button type="button" class="linkish small" data-action="examIntro" data-exam="drill-week-${def.week}">Untimed practice quiz</button>` : ""}</div>
       <div class="ec-foot">${running ? `<span class="chip accent">In progress</span>` : passed ? `<span class="chip done">✓ Passed</span>` : ready ? `<span class="chip accent">Ready</span>` : "<span></span>"}
         <button type="button" class="btn small ${running || ready ? "" : "ghost"}" data-action="${running ? "examContinue" : "examIntro"}" data-exam="${id}">${running ? "Continue" : tries.length ? "Retake" : "Start"}</button></div>
     </div>`;
   };
-  $("#examBig").innerHTML = ["mid", "final"].map(card).join("");
+  const rp = reviewPool();
+  const aiRuns = state.exams.history.filter((e) => e.id === "drill-ai");
+  $("#examBig").innerHTML = ["mid", "final"].map(card).join("") + `<div class="card exam-card ai-card">
+      <div class="ec-head"><span class="num big">🤖</span>
+        <div><h3>AI code review</h3><div class="small muted">10 questions · untimed practice</div></div></div>
+      <p class="small" style="margin:0">Code "an AI wrote", with a bug, a security hole or a wrong answer in it. Can you spot it before you trust it? ${rp.all.length} questions from ${new Set(rp.all.map((x) => x.topic)).size} topics.</p>
+      <div class="ec-foot">${aiRuns.length ? `<span class="small muted">last: <b>${aiRuns[aiRuns.length - 1].pct}%</b> · ${aiRuns.length} round${aiRuns.length === 1 ? "" : "s"}</span>` : "<span></span>"}
+        <button type="button" class="btn small" data-action="examIntro" data-exam="drill-ai">Start</button></div>
+    </div>`;
   $("#examWeeks").innerHTML = SYLLABUS.map((w) => card("week-" + w.week)).join("");
 
   $("#weakSpots").innerHTML = weakSpotsHTML();
@@ -2639,7 +2714,7 @@ function renderExams() {
         const d = examDef(e.id);
         const pass = e.pct >= PASS_MARK;
         return `<tr><td>${esc(e.date)}</td><td>${esc(d?.title || e.id)}</td>
-          <td><b class="${d?.drill ? "" : pass ? "ok" : "bad"}">${e.pct}%</b> <span class="small muted">${e.score}/${e.total}</span></td>
+          <td><b class="${d?.drill ? "" : pass ? "ok" : "bad"}">${e.pct}%</b> ${d && !d.drill ? gradeBadge(e.pct) : ""} <span class="small muted">${e.score}/${e.total}</span></td>
           <td class="small muted">${mmss(e.secs)}${e.auto ? " ⏱" : ""}</td>
           <td><button type="button" class="btn small ghost" data-action="examShowResult" data-at="${e.at}">Review</button></td></tr>`;
       }).join("")}</tbody></table></div>`
@@ -2832,6 +2907,290 @@ function examQuick() {
   const nMistakes = mistakeRefs().length;
   return `<a class="qa-btn" href="#exams">📝 Exams${nMistakes ? ` · ${nMistakes} mistake${nMistakes === 1 ? "" : "s"} to fix` : ""}</a>`;
 }
+
+// ---- Version 11: AI code review, grades, exam dates, transcript, practice sessions ----
+
+// Questions that show code "an AI wrote" and ask you to find what's wrong with it (in quiz.js).
+const isReviewQ = (q) => String(q[0]).startsWith("🤖");
+function reviewPool() {
+  const all = ALL_TOPICS.flatMap((t) => quizFor(t.id).map((q, n) => ({ q, ref: `q:${t.id}#${n}`, topic: t.id }))
+    .filter((x) => isReviewQ(x.q)));
+  const studied = all.filter((x) => state.topics[x.topic]?.read || topicStatus(x.topic) !== "todo");
+  return { all, studied, use: studied.length >= 10 ? studied : all };
+}
+
+// Grades, as at university: A 90%+, B 80%+ (the pass mark), C 70%+, D 60%+, F below.
+const GRADE_STEPS = [[90, "A", 4], [80, "B", 3], [70, "C", 2], [60, "D", 1], [0, "F", 0]];
+const gradeOf = (pct) => GRADE_STEPS.find(([min]) => pct >= min);
+const gradeBadge = (pct) => (pct === null || pct === undefined ? "" : `<span class="grade g-${gradeOf(pct)[1]}" title="Grade ${gradeOf(pct)[1]}">${gradeOf(pct)[1]}</span>`);
+
+// The exam schedule: each week exam on the last day of its week in the 90-day plan, the mid-term after week 6, the final on day 90.
+function examDue(id) {
+  const def = examDef(id);
+  if (!def || def.drill) return null;
+  const day = id === "final" ? TOTAL_DAYS : Math.floor(7.5 * (def.week || 6));
+  return addDays(state.startDate, day - 1);
+}
+const niceDate = (iso) => new Date(iso + "T00:00").toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" });
+function dueWhen(id) {
+  const due = examDue(id);
+  const d = daysBetween(todayISO(), due);
+  return { d, text: d < 0 ? `planned for ${niceDate(due)}, ${-d} day${d === -1 ? "" : "s"} ago` : d === 0 ? "planned for today" : d === 1 ? "planned for tomorrow" : `planned for ${niceDate(due)} (in ${d} days)` };
+}
+function dueHTML(id) {
+  if (examPassed(id)) return "";
+  const { d, text } = dueWhen(id);
+  return `<div class="ec-due ${d < 0 ? "late" : d <= 2 ? "soon" : ""}">📅 ${d < 0 ? "Behind plan: " : ""}${text}</div>`;
+}
+// The next exam you haven't passed, by planned date (for Today).
+function nextExam() {
+  const ids = [...SYLLABUS.map((w) => "week-" + w.week), "mid", "final"].filter((id) => !examPassed(id));
+  return ids.sort((a, b) => examDue(a).localeCompare(examDue(b)))[0] || null;
+}
+function nextExamHTML() {
+  const id = nextExam();
+  if (!id) return `<p class="small" style="margin:.4rem 0 0">✓ You've passed every exam.</p>`;
+  const def = examDef(id);
+  const { d, text } = dueWhen(id);
+  return `<p class="small next-exam ${d < 0 ? "late" : ""}" style="margin:.4rem 0 0">📝 Next exam: <button type="button" class="linkish" data-action="examIntro" data-exam="${id}">${esc(def.title)}</button>, ${text}.</p>`;
+}
+
+// ---- Transcript: every grade in one place, and a certificate when you pass the final ----
+function transcriptData() {
+  const weeks = SYLLABUS.map((w) => {
+    const ids = w.topics.map((t) => t.id);
+    const quizzes = ids.filter((id) => state.quiz[id] && quizFor(id).length).map((id) => state.quiz[id].best / quizFor(id).length);
+    const pr = ids.flatMap((id) => practiceFor(id).map((_, n) => !!state.practice[`${id}#${n}`]?.passed));
+    return {
+      id: "week-" + w.week, label: `Week ${w.week}`, title: w.title,
+      topics: [ids.filter((id) => topicStatus(id) !== "todo").length, ids.length],
+      quiz: quizzes.length ? Math.round((quizzes.reduce((a, b) => a + b, 0) / quizzes.length) * 100) : null,
+      practice: [pr.filter(Boolean).length, pr.length],
+      best: examBest("week-" + w.week),
+      tries: examRuns().filter((e) => e.id === "week-" + w.week).length,
+    };
+  });
+  const big = [["mid", "Mid-term", "Weeks 1–6"], ["final", "Final", `All ${SYLLABUS.length} weeks`]].map(([id, label, title]) =>
+    ({ id, label, title, best: examBest(id), tries: examRuns().filter((e) => e.id === id).length }));
+  const graded = [...weeks, ...big].filter((r) => r.best !== null);
+  const avg = graded.length ? Math.round(graded.reduce((a, r) => a + r.best, 0) / graded.length) : null;
+  const gpa = graded.length ? graded.reduce((a, r) => a + gradeOf(r.best)[2], 0) / graded.length : null;
+  const passed = graded.filter((r) => r.best >= PASS_MARK).length;
+  return { weeks, big, graded, avg, gpa, passed, all: weeks.length + big.length };
+}
+
+function renderTranscript() {
+  const T = transcriptData();
+  const s = stats();
+  const pt = practiceTotals();
+  const done = examPassed("final");
+  const cell = (r) => r.best === null ? `<span class="muted">${r.tries ? "–" : "Not taken"}</span>`
+    : `<b class="${r.best >= PASS_MARK ? "ok" : "bad"}">${r.best}%</b>`;
+  const row = (r, week) => `<tr class="${r.best !== null && r.best >= PASS_MARK ? "passed" : ""}">
+    <td><b>${esc(r.label)}</b><div class="small muted">${esc(r.title)}</div></td>
+    ${week ? `<td>${r.topics[0]}/${r.topics[1]}</td><td>${r.quiz === null ? `<span class="muted">–</span>` : r.quiz + "%"}</td><td>${r.practice[1] ? `${r.practice[0]}/${r.practice[1]}` : "–"}</td>` : `<td colspan="3" class="small muted">${r.tries} attempt${r.tries === 1 ? "" : "s"}</td>`}
+    <td>${cell(r)}</td>
+    <td>${r.best === null ? `<button type="button" class="btn small ghost no-print" data-action="examIntro" data-exam="${r.id}">Take it</button>` : gradeBadge(r.best)}</td></tr>`;
+  const steps = [
+    [`${T.weeks.filter((r) => r.best !== null && r.best >= PASS_MARK).length} of ${SYLLABUS.length} week exams passed`, T.weeks.every((r) => r.best !== null && r.best >= PASS_MARK)],
+    ["Mid-term passed", examPassed("mid")],
+    ["Final exam passed (80% or more)", done],
+  ];
+  const finalBest = examBest("final");
+  const lastFinal = done ? examRuns().filter((e) => e.id === "final" && e.pct >= PASS_MARK)[0] : null;
+  $("#transcriptBox").innerHTML = `
+    <div class="stats">
+      ${[[T.avg === null ? "–" : `${T.avg}% ${gradeBadge(T.avg)}`, "overall: average of your best exam scores"],
+         [T.gpa === null ? "–" : T.gpa.toFixed(2), "GPA (A = 4, B = 3, C = 2, D = 1, F = 0)"],
+         [`${T.passed}/${T.all}`, "exams passed"],
+         [`${s.finished}/${s.total}`, `topics finished · ${pt.solved}/${pt.total} exercises solved`]]
+        .map(([n, l]) => `<div class="stat"><div class="num">${n}</div><div class="label">${esc(l)}</div></div>`).join("")}
+    </div>
+    <div class="card table-wrap"><table class="hist transcript">
+      <thead><tr><th>Course</th><th>Topics</th><th>Quizzes</th><th>Practice</th><th>Best exam</th><th>Grade</th></tr></thead>
+      <tbody>${T.weeks.map((r) => row(r, true)).join("")}</tbody>
+      <tbody class="tx-big">${T.big.map((r) => row(r, false)).join("")}</tbody></table>
+      <p class="small muted" style="margin:.8rem 0 0">Your grade for each course is your <b>best exam score</b>: A 90%+, B 80%+ (the pass mark), C 70%+, D 60%+, F below 60%.
+        Quizzes are the average of your best lesson-quiz scores in that week.</p></div>
+    <div class="btn-row no-print"><button type="button" class="btn ghost" data-action="printTranscript">🖨 Print the transcript</button>
+      <a class="btn ghost" href="#exams">Back to Exams</a></div>
+    <h2>Certificate</h2>
+    ${done ? `<div id="certWrap">
+      <div class="cert" id="cert">
+        <div class="cert-eyebrow">Certificate of completion</div>
+        <div class="cert-name" id="certNameShow">${esc(state.name || "Your name")}</div>
+        <p>has completed <b>Code Journey</b>, a ${SYLLABUS.length}-week, university-style course in programming from scratch:
+          ${ALL_TOPICS.length} topics, from how computers work and Python to web development, databases, security and shipping a real website.</p>
+        <div class="cert-facts">
+          <div><b>${finalBest}%</b><span>final exam ${gradeBadge(finalBest)}</span></div>
+          <div><b>${T.gpa.toFixed(2)}</b><span>GPA</span></div>
+          <div><b>${T.passed}/${T.all}</b><span>exams passed</span></div>
+          <div><b>${esc(lastFinal ? niceDate(lastFinal.date) : niceDate(todayISO()))}</b><span>date</span></div>
+        </div>
+      </div>
+      <div class="cert-tools no-print">
+        <label>Name on the certificate <input type="text" id="certName" value="${esc(state.name || "")}" placeholder="Your name" maxlength="60"></label>
+        <button type="button" class="btn" data-action="printCert">🖨 Print or save as PDF</button>
+      </div></div>`
+    : `<div class="card cert-locked">
+      <p style="margin-top:0">🔒 Your certificate unlocks when you pass the <b>final exam</b>. Here's how far you are:</p>
+      <ol class="checklist">${steps.map(([label, ok]) => `<li class="${ok ? "ok" : ""}"><span class="tick" aria-hidden="true">${ok ? "✓" : ""}</span><span>${label}</span>
+        <span class="sr-only">${ok ? "(done)" : "(to do)"}</span></li>`).join("")}</ol>
+      <p class="small muted" style="margin-bottom:0">You can take the final at any time${s.dayNumber < TOTAL_DAYS ? `; the plan has it on ${esc(niceDate(examDue("final")))}` : ""}.</p></div>`}`;
+}
+document.addEventListener("input", (ev) => {
+  if (ev.target.id !== "certName") return;
+  state.name = ev.target.value.trim();
+  $("#certNameShow").textContent = state.name || "Your name";
+  clearTimeout(savePosTimer);
+  savePosTimer = setTimeout(save, 500);
+});
+function printPart(cls) {
+  document.body.classList.add(cls);
+  const done = () => { document.body.classList.remove(cls); removeEventListener("afterprint", done); };
+  addEventListener("afterprint", done);
+  window.print();
+  setTimeout(done, 1000);   // some browsers don't fire afterprint
+}
+
+// ---- Practice sessions: one exercise at a time, Previous / Next, with your progress ----
+function sessionKeys(scope) {
+  if (scope.week) {
+    const all = ALL_PRACTICE.filter((x) => x.week === scope.week);
+    const todo = all.filter((x) => !state.practice[x.key]?.passed);
+    return { keys: (todo.length ? todo : all).map((x) => x.key), title: `Week ${scope.week} practice`,
+      sub: todo.length ? `${todo.length} unsolved exercise${todo.length === 1 ? "" : "s"}` : "Everything solved: a second round" };
+  }
+  // From the Practice page: what the filters show, topics you've studied first, at most 15.
+  const filter = $("#practiceFilter").value;
+  const kind = $("#practiceType").value;
+  const KIND = { code: ["py", "js", "dom"], predict: ["predict"], sql: ["sql"], web: ["html", "css"], short: ["short"] };
+  const list = ALL_PRACTICE.filter((x) => {
+    const p = state.practice[x.key] || {};
+    return (filter === "all" ? !p.passed : filter === "done" ? p.passed : !p.passed) && (kind === "all" || KIND[kind].includes(x.type));
+  });
+  const studied = (x) => state.topics[x.topic]?.read || topicStatus(x.topic) !== "todo";
+  const ordered = [...list.filter(studied), ...list.filter((x) => !studied(x))].slice(0, 15);
+  const kindName = { all: "", code: "Write code", predict: "Predict the output", sql: "SQL", web: "HTML & CSS", short: "Short answer" }[kind];
+  return { keys: ordered.map((x) => x.key), title: "Practice session", sub: [filter === "done" ? "Solved exercises, again" : "Unsolved exercises", kindName].filter(Boolean).join(" · ") };
+}
+function startSession(scope) {
+  const s = sessionKeys(scope);
+  if (!s.keys.length) { notify("Nothing to practise with these filters. 🎉"); return; }
+  state.session = { ...s, idx: 0, start: todayISO(), solvedAtStart: s.keys.filter((k) => state.practice[k]?.passed) };
+  save();
+  location.hash === "#session" ? renderSession() : (location.hash = "session");
+}
+function renderSession() {
+  const box = $("#sessionBox");
+  const S = state.session;
+  if (!S || !S.keys.length) {
+    box.innerHTML = `<div class="card"><h1>Practice session</h1><p>Practise one exercise at a time. Start a session from the <a href="#practice">Practice</a> page or from a week on <a href="#learn">Learn</a>.</p>
+      <button type="button" class="btn" data-action="sessionStart">Start with my unsolved exercises</button></div>`;
+    return;
+  }
+  const n = S.keys.length;
+  const solved = S.keys.filter((k) => state.practice[k]?.passed).length;
+  if (S.idx >= n) {   // the summary
+    const fresh = S.keys.filter((k) => state.practice[k]?.passed && !S.solvedAtStart.includes(k)).length;
+    const left = S.keys.filter((k) => !state.practice[k]?.passed);
+    box.innerHTML = `<div class="card exam-result ${left.length ? "" : "pass"}">
+      <div class="eyebrow">${esc(S.title)} · ${esc(S.sub)}</div>
+      <h1>Session finished</h1>
+      <div class="score-row"><div class="score-big">${solved}/${n}</div>
+        <div><b>${fresh} newly solved in this session</b><div class="small muted">${left.length ? `${left.length} still to solve` : "Every exercise in the session is solved. 🎉"}</div></div></div>
+      <div class="btn-row" style="margin:0">
+        ${left.length ? `<button type="button" class="btn" data-action="sessionAgain">Try the ${left.length} unsolved again</button>` : ""}
+        <button type="button" class="btn ghost" data-action="sessionGo" data-i="0">Go through it again</button>
+        <a class="btn ghost" href="#practice">Back to Practice</a></div></div>
+      <div class="card"><div class="panel-title">The exercises</div><ol class="checklist">${S.keys.map((k, i) => {
+        const [topic, nn] = k.split("#");
+        const x = practiceFor(topic)[Number(nn)];
+        const ok = state.practice[k]?.passed;
+        return x ? `<li class="${ok ? "ok" : ""}"><span class="tick" aria-hidden="true">${ok ? "✓" : ""}</span>
+          <span><button type="button" class="linkish" data-action="sessionGo" data-i="${i}">${esc(x.title)}</button> <span class="small muted">· W${TOPIC_BY_ID[topic].week} · ${esc(TOPIC_BY_ID[topic].title)}</span></span></li>` : "";
+      }).join("")}</ol></div>`;
+    return;
+  }
+  const key = S.keys[S.idx];
+  const [topic, nn] = key.split("#");
+  const x = practiceFor(topic)[Number(nn)];
+  const t = TOPIC_BY_ID[topic];
+  box.innerHTML = `<div class="exam-top"><div><div class="eyebrow">${esc(S.sub)}</div><h1>${esc(S.title)}</h1></div>
+      <button type="button" class="btn small ghost" data-action="sessionEnd">End session</button></div>
+    <div class="exam-progress"><div class="bar"><div style="width:${(solved / n) * 100}%"></div></div>
+      <span class="small muted" id="sessionCount">Exercise ${S.idx + 1} of ${n} · ${solved} solved</span></div>
+    <p class="small session-from">From <a href="#${t.id}">W${t.week} · ${esc(t.title)}</a>: open the lesson if you need to look something up.</p>
+    ${x ? practiceCard(topic, x, Number(nn)) : `<p class="muted">This exercise no longer exists.</p>`}
+    <div class="exam-nav">
+      <button type="button" class="btn ghost" data-action="sessionGo" data-i="${S.idx - 1}" ${S.idx === 0 ? "disabled" : ""}>← Previous</button>
+      <span class="small muted kbd-hint">← → to move</span>
+      <button type="button" class="btn ${state.practice[key]?.passed ? "" : "ghost"}" id="sessionNext" data-action="sessionGo" data-i="${S.idx + 1}">${S.idx === n - 1 ? "Finish" : state.practice[key]?.passed ? "Next →" : "Skip →"}</button>
+    </div>`;
+}
+// After a check on the session page: update the counter and turn "Skip" into "Next".
+function updateSessionBar() {
+  const S = state.session;
+  if (currentView !== "session" || !S) return;
+  const n = S.keys.length;
+  const solved = S.keys.filter((k) => state.practice[k]?.passed).length;
+  const bar = $("#sessionBox .exam-progress .bar > div");
+  if (bar) bar.style.width = (solved / n) * 100 + "%";
+  if ($("#sessionCount")) $("#sessionCount").textContent = `Exercise ${S.idx + 1} of ${n} · ${solved} solved`;
+  const next = $("#sessionNext");
+  if (next && state.practice[S.keys[S.idx]]?.passed) {
+    next.classList.remove("ghost");
+    if (S.idx < n - 1) next.textContent = "Next →";
+  }
+}
+function sessionGo(i) {
+  const S = state.session;
+  if (!S) return;
+  S.idx = Math.max(0, Math.min(S.keys.length, i));
+  save();
+  renderSession();
+  window.scrollTo(0, 0);
+  $("#sessionBox .p-code")?.focus({ preventScroll: true });
+}
+function sessionAction(btn) {
+  const { action } = btn.dataset;
+  if (action === "sessionStart") startSession(btn.dataset.week ? { week: Number(btn.dataset.week) } : {});
+  if (action === "sessionGo") sessionGo(Number(btn.dataset.i));
+  if (action === "sessionAgain") {
+    const S = state.session;
+    const left = S.keys.filter((k) => !state.practice[k]?.passed);
+    state.session = { ...S, keys: left, idx: 0, sub: `${left.length} still unsolved`, solvedAtStart: [] };
+    save();
+    renderSession();
+  }
+  if (action === "sessionEnd") { state.session = null; save(); location.hash = "practice"; notify("Session ended. Your answers are saved."); }
+  if (action === "printTranscript") printPart("print-transcript");
+  if (action === "printCert") printPart("print-cert");
+}
+const SESSION_ACTIONS = new Set(["sessionStart", "sessionGo", "sessionAgain", "sessionEnd", "printTranscript", "printCert"]);
+document.addEventListener("keydown", (ev) => {
+  if (currentView !== "session" || !state.session || (ev.key !== "ArrowLeft" && ev.key !== "ArrowRight")) return;
+  if (/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName) || ev.metaKey || ev.ctrlKey || ev.altKey || document.querySelector("dialog[open]")) return;
+  sessionGo(state.session.idx + (ev.key === "ArrowRight" ? 1 : -1));
+});
+
+// What's new, by version: the card on Today shows what came out since you last closed it.
+const NEWS = {
+  11: [
+    `<b>🤖 AI code review</b>: ${reviewPool().all.length} questions that show code "an AI wrote" and ask you to find the bug, the security hole or the wrong output, from the shell to SQL. They're in every lesson quiz and in exams, and there's a practice round on the <a href="#exams">Exams</a> page.`,
+    `<b>📜 Transcript</b>: a grade (A–F) for every week, your GPA, and a <b>certificate</b> you can print once you pass the final. <a href="#transcript">Open it</a>`,
+    `<b>📅 Exam dates</b>: every exam has a planned date in your 90 days, and Today shows the next one.`,
+    `<b>🧩 Practice sessions</b>: one exercise at a time with Previous / Next. Start one on <a href="#practice">Practice</a> or from any week on Learn.`,
+    `<b>Retry what I missed</b>: after an exam, practise just the questions you got wrong, with the answers shown straight away.`,
+    `<b>Jump to…</b> (Ctrl K) now lists the lessons you opened recently.`,
+  ],
+  10: [
+    `<b>Exams</b>: a timed exam for every week, plus a mid-term and a final. Pass a week exam (80%) to skip that week.`,
+    `<b>Quick quiz</b> at the end of every lesson, and <b>Practice</b>: ${ALL_PRACTICE.length} exercises checked automatically.`,
+    `<b>Mistakes notebook</b>: everything you got wrong, collected so you can practise it again.`,
+    `<b>Works offline and installs like an app</b>: on iPad, Safari → Share → <b>Add to Home Screen</b>.`,
+  ],
+};
 
 $("#appVersion").textContent = "Version " + APP_VERSION;
 

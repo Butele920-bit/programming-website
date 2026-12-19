@@ -54,6 +54,7 @@
   </nav>
   <div id="moreSheet" class="sheet" hidden>
     <a href="#exams" data-nav="exams">Exams</a>
+    <a href="#transcript" data-nav="transcript">Transcript</a>
     <a href="#play" data-nav="play">Playground</a>
     <a href="#setup" data-nav="setup">Setup &amp; backup</a>
     <a href="#guide" data-nav="guide">How to use this site</a>
@@ -128,6 +129,7 @@
       <div class="toolbar" style="margin-top:1rem">
         <button class="btn" data-action="nextPractice">Next unsolved exercise →</button>
         <button class="btn ghost" data-action="randomPractice">Surprise me</button>
+        <button class="btn ghost" data-action="sessionStart" title="One exercise at a time, from what the filters show">🧩 Start a session</button>
         <select id="practiceFilter" aria-label="Show" style="max-width:220px;margin:0">
           <option value="all">All exercises</option>
           <option value="todo">Not solved yet</option>
@@ -151,6 +153,7 @@
         <h1>Exams</h1>
         <p class="lead">Timed, automatically marked exams: one for every week, a <b>mid-term</b> (weeks 1–6) and a <b>final</b> (all 12 weeks).
           Questions are drawn at random each time and the answers are shuffled. Pass mark: <b>80%</b>.</p>
+        <div class="btn-row" style="margin:.8rem 0 0"><a class="btn ghost small" href="#transcript">📜 Transcript &amp; certificate</a></div>
       </div>
       <div id="examResume"></div>
       <div id="examStats" class="stats"></div>
@@ -169,6 +172,15 @@
     <!-- EXAM (taking one, or its results) -->
     <section id="view-exam" class="view">
       <div id="examBox" class="exam"></div>
+    </section>
+
+    <!-- TRANSCRIPT (grades and certificate) -->
+    <section id="view-transcript" class="view">
+      <div class="page-head">
+        <h1>Transcript</h1>
+        <p class="lead">All your grades in one place, like a university transcript. Pass the final exam to unlock your certificate.</p>
+      </div>
+      <div id="transcriptBox"></div>
     </section>
 
     <!-- REVIEW (spaced repetition) -->
@@ -289,6 +301,10 @@
       <h2>Storage</h2>
       <div class="card" id="storageInfo"></div>
     </section>
+    <!-- PRACTICE SESSION (one exercise at a time) -->
+    <section id="view-session" class="view">
+      <div id="sessionBox" class="exam"></div>
+    </section>
   </main>
 
   <div id="readbar" class="readbar" aria-hidden="true"></div>
@@ -310,7 +326,7 @@
       <tr><td><kbd>A</kbd>–<kbd>D</kbd> · <kbd>←</kbd> <kbd>→</kbd></td><td>In an exam: choose an answer · previous / next question</td></tr>
       <tr><td><kbd>Ctrl</kbd> + <kbd>Enter</kbd></td><td>Check a practice answer, or run Playground code</td></tr>
       <tr><td><kbd>/</kbd></td><td>Search lessons</td></tr>
-      <tr><td><kbd>←</kbd> <kbd>→</kbd></td><td>Previous / next lesson (or swipe on a phone or iPad)</td></tr>
+      <tr><td><kbd>←</kbd> <kbd>→</kbd></td><td>Previous / next lesson (or swipe on a phone or iPad); in a practice session, previous / next exercise</td></tr>
       <tr><td><kbd>F</kbd></td><td>Focus mode while reading (Esc to leave)</td></tr>
       <tr><td><kbd>?</kbd></td><td>This list</td></tr>
     </table>

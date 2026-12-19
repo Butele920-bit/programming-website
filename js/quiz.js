@@ -371,4 +371,178 @@ const QUIZ = {
   ["What does `git push -u origin main` set up?", ["Your local main branch tracks origin/main, so `git push` works alone", "A new repository", "A pull request", "A deploy"], "-u = --set-upstream."],
 ],
 };
-if (typeof module !== "undefined") module.exports = { QUIZ };
+
+/*
+ * QUIZ_REVIEW: "spot the bug in AI-written code" questions (same format, first answer right).
+ * Every one was checked by actually running the code (Python, JavaScript, bash, C with
+ * AddressSanitizer, SQLite or a browser) and confirming it misbehaves exactly as the answer says.
+ * They are added to the end of each topic's questions, so they appear in lesson quizzes and exams.
+ */
+const QUIZ_REVIEW = {
+"w1-binary": [
+  ["🤖 **AI-written code.** It never prints anything. Why?\n\n```python\ntotal = 0\nfor _ in range(10):\n    total += 0.1\nif total == 1.0:\n    print(\"Reached one!\")\n```",
+    ["0.1 can't be stored exactly in binary, so the sum is 0.9999999999999999, not 1.0","`range(10)` stops at 9, so only 9 additions happen","`total` must start as a float: `total = 0.0`","`==` can't compare floats in Python"],
+    "Floats are binary fractions, and the tiny errors add up. Compare with `math.isclose(total, 1.0)`, or count in whole numbers."],
+],
+"w1-shell": [
+  ["🤖 **AI-written code.** The folder `My Photos` has `.tmp` files, but this fails with *No such file or directory*. What's wrong?\n\n```sh\nfolder=\"My Photos\"\nrm $folder/*.tmp\n```",
+    ["`$folder` isn't in quotes, so the shell splits it into two words: `My` and `Photos/*.tmp`","`rm` can only delete one file at a time","Variables must be written `${folder}` with braces","`*.tmp` only works in the current folder"],
+    "Always quote variables: `rm \"$folder\"/*.tmp`. Keep the `*` outside the quotes so it still expands."],
+],
+"w2-control": [
+  ["🤖 **AI-written code.** It should print 3, 2, 1, Liftoff! What does it actually print?\n\n```python\ndef countdown(n):\n    for i in range(n, 0):\n        print(i)\n    print(\"Liftoff!\")\n\ncountdown(3)\n```",
+    ["Only `Liftoff!`: `range(3, 0)` is empty because the step is +1 by default","3, 2, 1, 0, Liftoff!","0, 1, 2, Liftoff!","Nothing: it raises a ValueError"],
+    "Counting down needs a negative step: `range(n, 0, -1)`."],
+],
+"w2-strings": [
+  ["🤖 **AI-written code.** What does it print?\n\n```python\ndef shout(words):\n    for w in words:\n        w = w.upper()\n    return words\n\nprint(shout([\"hi\", \"there\"]))\n```",
+    ["`['hi', 'there']`: assigning to `w` changes only the loop variable, not the list","`['HI', 'THERE']`","`HI THERE`","A TypeError, because strings are immutable"],
+    "Build a new list instead: `return [w.upper() for w in words]`."],
+],
+"w2-functions": [
+  ["🤖 **AI-written code.** What does it print, and why?\n\n```python\ndef average(nums):\n    total = 0\n    for n in nums:\n        total += n\n        return total / len(nums)\n\nprint(average([2, 4, 6]))\n```",
+    ["0.6666666666666666, because `return` is inside the loop and runs after the first number","4.0: it's correct","12: it forgets to divide","An IndentationError"],
+    "In Python, indentation is logic. `return` belongs after the loop, one level further out."],
+],
+"w3-lists": [
+  ["🤖 **AI-written code.** What does it print?\n\n```python\ndef remove_negatives(nums):\n    for x in nums:\n        if x < 0:\n            nums.remove(x)\n    return nums\n\nprint(remove_negatives([-1, -2, 3]))\n```",
+    ["`[-2, 3]`: removing items while looping over the same list makes the loop skip the next one","`[3]`: it works","A RuntimeError","`[-1, -2, 3]`: `remove` doesn't change the list"],
+    "Never change a list while looping over it. Build a new one: `[x for x in nums if x >= 0]`."],
+],
+"w3-recursion": [
+  ["🤖 **AI-written code.** Which call breaks it?\n\n```python\ndef total(xs):\n    if len(xs) == 1:\n        return xs[0]\n    return xs[0] + total(xs[1:])\n```",
+    ["`total([])`: an empty list never reaches the base case, so `xs[0]` raises IndexError","`total([5])`","`total([1, 2, 3])`: it returns 5","`total([0, 0])`: the zeros end the recursion early"],
+    "Make the smallest possible input the base case: `if not xs: return 0`. Then empty lists work too."],
+],
+"w3-exceptions": [
+  ["🤖 **AI-written code.** If `settings.txt` doesn't exist, which error is reported last?\n\n```python\ntry:\n    f = open(\"settings.txt\")\n    text = f.read()\nfinally:\n    f.close()\n```",
+    ["`NameError`: `f` was never assigned, so `f.close()` fails and buries the real problem","Only `FileNotFoundError`, which is clear and correct","No error: `finally` swallows it","`EOFError`"],
+    "Use `with open(\"settings.txt\") as f:`. It only closes a file that was actually opened."],
+],
+"w3-testing": [
+  ["🤖 **AI-written code.** What's wrong with this test?\n\n```python\ndef test_sort_numbers():\n    data = [3, 1, 2]\n    assert my_sort(data) == my_sort([3, 1, 2])\n```",
+    ["It compares `my_sort` with itself, so it passes even if `my_sort` is completely wrong","Nothing: it's a good test","Tests can't call functions with lists","It should `print` the result instead of using `assert`"],
+    "A test needs an independent expected value: `assert my_sort([3, 1, 2]) == [1, 2, 3]`. AI-written tests often make this mistake."],
+],
+"w4-closures": [
+  ["🤖 **AI-written code.** The AI expected `10`. What is printed?\n\n```python\nadders = [lambda x: x + i for i in range(3)]\nprint(adders[0](10))\n```",
+    ["`12`: each lambda looks up `i` when it's called, and by then `i` is 2","`10`","`13`","A NameError, because `i` no longer exists"],
+    "Capture the value now with a default argument: `lambda x, i=i: x + i`."],
+],
+"w4-oop": [
+  ["🤖 **AI-written code.** What does it print?\n\n```python\nclass Cart:\n    items = []\n\n    def add(self, item):\n        self.items.append(item)\n\na = Cart()\nb = Cart()\na.add(\"apple\")\nprint(b.items)\n```",
+    ["`['apple']`: `items` belongs to the class, so every cart shares one list","`[]`","An AttributeError: `b` has no items","`None`"],
+    "Give each object its own list in `__init__`: `self.items = []`."],
+],
+"w4-iter": [
+  ["🤖 **AI-written code.** The first `print` shows 14. What happens on the second?\n\n```python\nsquares = (x * x for x in range(4))\nprint(sum(squares))\nprint(max(squares))\n```",
+    ["A ValueError: the generator is already used up, so `max` gets nothing","It prints 9","It prints 14 again","It prints 0"],
+    "A generator can be read only once. Use a list (`[x * x for x in range(4)]`) if you need it twice."],
+],
+"w5-arrays": [
+  ["🤖 **AI-written code.** What's the bug?\n\n```c\nint scores[5];\nfor (int i = 0; i <= 5; i++) {\n    scores[i] = 0;\n}\n```",
+    ["`i <= 5` writes `scores[5]`, one past the end of the array","Arrays in C start at 1, so `scores[0]` doesn't exist","`int i` can't be declared inside the `for`","Nothing: C checks array bounds for you"],
+    "The valid indexes are 0 to 4, so loop with `i < 5`. C doesn't check bounds, so this silently overwrites other memory; `-fsanitize=address` catches it."],
+],
+"w5-pointers": [
+  ["🤖 **AI-written code.** What's the bug?\n\n```c\nchar *greeting(void) {\n    char msg[] = \"hello\";\n    return msg;\n}\n```",
+    ["It returns the address of a local array, which stops existing when the function returns","C functions can't return strings at all","`msg` must be declared as `char msg[5]`","Nothing: arrays are copied when they're returned"],
+    "Return a string literal (`return \"hello\";`), use `malloc`, or let the caller pass a buffer. gcc warns: *function returns address of local variable*."],
+],
+"w5-malloc": [
+  ["🤖 **AI-written code.** What's the bug?\n\n```c\nchar *copy_text(const char *s) {\n    char *copy = malloc(strlen(s));\n    strcpy(copy, s);\n    return copy;\n}\n```",
+    ["It allocates one byte too few: `strlen` doesn't count the closing `'\\0'` that `strcpy` writes","`malloc` must be cast to `(char *)` or it fails","`strcpy` copies only the first character","It should return `&copy`"],
+    "Allocate `strlen(s) + 1` bytes (or use `strdup(s)`). Writing one byte past the block is a heap overflow."],
+],
+"w6-bigo": [
+  ["🤖 **AI-written code.** It always gives the right answer. What would you flag in a code review?\n\n```python\ndef has_duplicates(xs):\n    seen = []\n    for x in xs:\n        if x in seen:\n            return True\n        seen.append(x)\n    return False\n```",
+    ["It's O(n²): `x in seen` scans the whole list every time; a set makes it O(n)","It's O(n log n) because of the `in` check","It returns True for lists without duplicates","Lists can't hold numbers and strings together"],
+    "Membership in a list is O(n); in a set it's O(1) on average. Use `seen = set()` and `seen.add(x)`."],
+],
+"w6-search": [
+  ["🤖 **AI-written code.** What happens with `find([1, 2], 2)`?\n\n```python\ndef find(xs, target):\n    lo, hi = 0, len(xs) - 1\n    while lo < hi:\n        mid = (lo + hi) // 2\n        if xs[mid] < target:\n            lo = mid\n        else:\n            hi = mid\n    return lo if xs and xs[lo] == target else -1\n```",
+    ["It loops forever: `lo = mid` keeps `lo` at 0, so the range never shrinks","It returns 1","It returns -1","An IndexError"],
+    "If the middle is too small, skip past it: `lo = mid + 1`. Every step must make the range smaller."],
+],
+"w7-trees": [
+  ["🤖 **AI-written code.** Starting from an empty tree, the AI runs `root = insert(root, v)` for 5, 3 and 8. What does the tree contain?\n\n```python\ndef insert(node, value):\n    if node is None:\n        return Node(value)\n    if value < node.value:\n        insert(node.left, value)\n    else:\n        insert(node.right, value)\n    return node\n```",
+    ["Only 5: the new nodes are created, but what `insert` returns is thrown away","5, with children 3 and 8","Only 8","Nothing: it raises AttributeError on `None.value`"],
+    "Attach the result: `node.left = insert(node.left, value)`, and the same for `right`."],
+],
+"w7-graphs": [
+  ["🤖 **AI-written code.** What happens?\n\n```python\nfrom collections import deque\n\ndef reachable(graph, start):\n    queue, found = deque([start]), []\n    while queue:\n        node = queue.popleft()\n        found.append(node)\n        queue.extend(graph[node])\n    return found\n\nprint(reachable({\"a\": [\"b\"], \"b\": [\"a\"]}, \"a\"))\n```",
+    ["It never finishes: with no `visited` set it keeps going round the cycle a → b → a","It prints `['a', 'b']`","It prints `['a']`","A KeyError"],
+    "Keep a `visited` set and only queue nodes you haven't seen. Real graphs (web links, roads, friends) are full of cycles."],
+],
+"w7-dp": [
+  ["🤖 **AI-written code.** The AI says this is memoized and fast. Is it?\n\n```python\ndef fib(n, memo={}):\n    if n < 2:\n        return n\n    if n in memo:\n        return memo[n]\n    return fib(n - 1, memo) + fib(n - 2, memo)\n```",
+    ["No: it reads from `memo` but never stores into it, so it's still exponential","Yes: it's O(n)","No, because `memo={}` is emptied on every call","No: it gives the wrong answer for n = 2"],
+    "Store before returning: `memo[n] = fib(n - 1, memo) + fib(n - 2, memo)`, then `return memo[n]`. (And the default `memo={}` is *shared* between calls, a separate surprise.)"],
+],
+"w8-html": [
+  ["🤖 **AI-written code.** What's wrong with this form field?\n\n```html\n<label>Email</label>\n<input type=\"email\" id=\"email\">\n```",
+    ["The label isn't connected to the input, so screen readers don't announce it and clicking it does nothing","`type=\"email\"` isn't valid HTML","Inputs must come before their labels","`<label>` needs a closing slash: `<label/>`"],
+    "Connect them: `<label for=\"email\">Email</label>`, or put the input inside the label."],
+],
+"w8-css": [
+  ["🤖 **AI-written code.** The parent is 300px wide. Why does `.sidebar` stick out of it?\n\n```css\n.sidebar {\n  width: 100%;\n  padding: 20px;\n  border: 2px solid gray;\n}\n```",
+    ["By default `width` doesn't include padding and border, so the box is 300 + 44 = 344px wide","`border` can't be combined with `padding`","`100%` means the whole screen, not the parent","`px` and `%` can't be mixed in one rule"],
+    "Add `box-sizing: border-box;` (most sites set it on `*`), and the width then includes padding and border."],
+],
+"w9-js": [
+  ["🤖 **AI-written code.** What does it print?\n\n```js\nconst prices = [10, 9, 100];\nprices.sort();\nconsole.log(prices);\n```",
+    ["`[ 10, 100, 9 ]`: `sort()` compares items as strings by default","`[ 9, 10, 100 ]`","`[ 100, 10, 9 ]`","A TypeError: numbers can't be sorted"],
+    "Give `sort` a compare function: `prices.sort((a, b) => a - b)`."],
+],
+"w9-dom": [
+  ["🤖 **AI-written code.** There are 3 buttons. What does clicking the first one print?\n\n```js\nfor (var i = 0; i < buttons.length; i++) {\n  buttons[i].addEventListener(\"click\", () => {\n    console.log(\"You clicked button\", i);\n  });\n}\n```",
+    ["`You clicked button 3`: every handler shares one `var i`, which is 3 once the loop ends","`You clicked button 0`","`You clicked button 1`","`You clicked button undefined`"],
+    "Use `let i`: `let` creates a fresh `i` for every pass of the loop."],
+],
+"w9-async": [
+  ["🤖 **AI-written code.** What does `await loadAll([url1, url2, url3])` give?\n\n```js\nasync function loadAll(urls) {\n  const results = [];\n  urls.forEach(async (url) => {\n    const res = await fetch(url);\n    results.push(await res.json());\n  });\n  return results;\n}\n```",
+    ["An empty array: `forEach` doesn't wait for async callbacks, so the function returns before any fetch finishes","All 3 results, in order","All 3 results, in random order","A rejected promise"],
+    "Wait for all of them: `return Promise.all(urls.map(async (url) => (await fetch(url)).json()));`"],
+],
+"w10-sql": [
+  ["🤖 **AI-written code.** There are 3 users. What does `find_user(\"' OR '1'='1\")` return?\n\n```python\ndef find_user(name):\n    sql = f\"SELECT * FROM users WHERE name = '{name}'\"\n    return db.execute(sql).fetchall()\n```",
+    ["All 3 users: the input became part of the SQL (SQL injection)","No users","An error, because of the quotes","Only a user literally named `' OR '1'='1`"],
+    "Never build SQL with f-strings or `+`. Use placeholders: `db.execute(\"SELECT * FROM users WHERE name = ?\", (name,))`."],
+  ["🤖 **AI-written code.** The AI wanted the number of orders *per customer*. What does SQLite return?\n\n```sql\nSELECT customer, COUNT(*)\nFROM orders;\n```",
+    ["One row: the total number of orders, next to one arbitrary customer","One row per customer, with their count","An error: GROUP BY is missing","No rows"],
+    "Add `GROUP BY customer`. Stricter databases such as PostgreSQL reject the query outright; SQLite quietly returns something misleading."],
+],
+"w10-auth": [
+  ["🤖 **AI-written code.** What's the main security problem?\n\n```python\nimport hashlib\n\ndef store_password(password):\n    return hashlib.sha256(password.encode()).hexdigest()\n```",
+    ["No salt and a fast hash: equal passwords get equal hashes, and attackers can test billions of guesses per second","SHA-256 can be reversed to get the password back","`hexdigest()` stores the password in plain text","Nothing: SHA-256 is the right tool for passwords"],
+    "Use a slow, salted password hash (`hashlib.pbkdf2_hmac`, bcrypt or argon2) with a random salt per user."],
+],
+"w11-security": [
+  ["🤖 **AI-written code.** `comment` was typed by another user. What's the risk?\n\n```js\nconst box = document.querySelector(\"#comments\");\nbox.innerHTML += \"<p>\" + comment + \"</p>\";\n```",
+    ["Cross-site scripting (XSS): a comment like `<img src=x onerror=...>` runs code in every reader's browser","None: `innerHTML` escapes HTML automatically","The comment appears twice","It only breaks in old browsers"],
+    "Insert user text as text: create the `<p>`, set its `textContent`, then `append` it."],
+],
+"w11-testing": [
+  ["🤖 **AI-written code.** Why does this test always pass?\n\n```python\ndef test_parse_price():\n    parse_price(\"$4.99\") == 4.99\n```",
+    ["There's no `assert`: the comparison is worked out and thrown away","Because 4.99 is a float","Because test names must start with `check_`","It doesn't: it always fails"],
+    "Write `assert parse_price(\"$4.99\") == 4.99`. Good habit: break the code on purpose once and watch the test fail."],
+],
+"w11-review": [
+  ["🤖 **AI-written code.** With 30 items, what's wrong with `get_page(items, 0)`?\n\n```python\ndef get_page(items, page, size=10):\n    start = page * size\n    return items[start:start + size - 1]\n```",
+    ["It returns 9 items, not 10: a slice already excludes its end, so `- 1` loses one item per page","It returns 11 items","Page 0 is empty, because pages start at 1","Nothing"],
+    "Slice ends are exclusive: `items[start:start + size]`. Off-by-one errors are among the most common bugs in AI-written code."],
+],
+"w12-ai": [
+  ["🤖 **AI-written code.** What happens when `load_config('{\"debug\": true}')` runs?\n\n```python\nimport json\n\ndef load_config(text):\n    return json.parse(text)\n```",
+    ["An AttributeError: Python's `json` has no `parse` (that's JavaScript's `JSON.parse`); the AI invented it","It works like `json.loads`","It returns the text unchanged","A SyntaxError as soon as the file loads"],
+    "AI tools mix up languages and invent functions that sound right. Check the docs or run it: the Python function is `json.loads`."],
+],
+"w12-ship": [
+  ["🤖 **AI-written code.** What's the problem?\n\n```js\n// main.js, sent to every visitor's browser\nconst STRIPE_SECRET_KEY = \"sk_live_51Hx...\";\n\nfetch(\"https://api.stripe.com/v1/charges\", {\n  method: \"POST\",\n  headers: { Authorization: \"Bearer \" + STRIPE_SECRET_KEY },\n});\n```",
+    ["The secret key is in code every visitor downloads, so anyone can read it and use your account","Stripe needs `XMLHttpRequest`, not `fetch`","Keys must be written in capital letters","Nothing, as long as the file is minified"],
+    "Secrets live only on the server, in environment variables. The browser calls *your* server, and your server calls Stripe."],
+],
+};
+for (const [id, qs] of Object.entries(QUIZ_REVIEW)) QUIZ[id] = [...(QUIZ[id] || []), ...qs];
+
+if (typeof module !== "undefined") module.exports = { QUIZ, QUIZ_REVIEW };

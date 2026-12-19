@@ -21,20 +21,38 @@ It works on a computer, a phone or an iPad, and offline. On an iPad or iPhone, o
 - predict what a program prints;
 - type the right command.
 
-Hints, solutions and explanations are included.
+Hints, solutions and explanations are included. **Practice sessions** give you one exercise at a time with Previous / Next: a whole week, or whatever the filters show (say, only *Predict the output*).
 
 ![A practice exercise with its test results](docs/screenshots/practice.png)
 
 **Test yourself**
-- A **quick quiz** at the end of every lesson: 4 questions, marked instantly, each with an explanation.
+- A **quick quiz** at the end of every lesson: 4–5 questions, marked instantly, each with an explanation.
 - Timed **week exams** for every week, a **mid-term** and a **final**:
-  - questions drawn at random from 244 multiple-choice questions plus the typed exercises;
+  - questions drawn at random from 277 multiple-choice questions plus the typed exercises;
   - pass mark 80%;
   - auto-submit when the time runs out.
 - An untimed **practice quiz** for every week, as a warm-up.
 - **Results** with a breakdown by topic and every question explained.
 - A **mistakes notebook** that collects everything you got wrong, so you can practise it until it's right.
 - **Weak spots**: the topics where you score lowest.
+- **Retry what I missed** after any exam: just the questions you got wrong, with the answers shown straight away.
+- Every exam has a **planned date** in your 90 days, so you know if you're on track.
+
+**Check AI-written code**
+- **33 "AI-written code" questions** (🤖), spread over 32 topics: a short program with a bug, a security hole, a wrong output or a slow algorithm in it. Find it.
+  Every one was checked by actually running the code.
+- They're mixed into lesson quizzes and exams, and the **AI code review** round on the Exams page asks 10 at a time.
+
+![An AI code review question](docs/screenshots/ai-review.png)
+
+**Grades, transcript and certificate**
+- Every exam gets a grade (**A** 90%+, **B** 80%+, **C** 70%+, **D** 60%+, **F**).
+- The **Transcript** lists every week (topics, quizzes, practice, best exam, grade), the mid-term and final, your average and **GPA**.
+- Pass the final and you get a **certificate** with your name, to print or save as PDF.
+
+| Transcript | Certificate |
+|---|---|
+| ![The transcript](docs/screenshots/transcript.png) | ![The certificate](docs/screenshots/certificate.png) |
 
 | Taking an exam | Results |
 |---|---|
@@ -46,7 +64,7 @@ Hints, solutions and explanations are included.
 - **Spaced-repetition review** of every lesson's questions.
 
 **Get around fast**
-- **Jump to…** (Ctrl K) and keyboard shortcuts (press **?**).
+- **Jump to…** (Ctrl K), which also lists the lessons you opened recently, and keyboard shortcuts (press **?**).
 - A tab bar on phones.
 - **Continue where you stopped** in a lesson; Back returns you to where you were.
 - Every lesson ends with **your steps for this topic**: read, quiz, practice, exercise, done.

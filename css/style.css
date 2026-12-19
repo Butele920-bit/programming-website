@@ -483,7 +483,7 @@ body.focus main { padding-top: 3rem; }
 .p-out { margin-top: .3rem; }
 
 .p-week { padding: .9rem 1.1rem; }
-.p-week-head { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: .8rem; align-items: center; margin-bottom: .3rem; }
+.p-week-head { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; gap: .8rem; align-items: center; margin-bottom: .3rem; }
 .p-week-head .num { font: 600 14px var(--sans); color: var(--accent); background: var(--accent-soft); border-radius: 9px; width: 40px; height: 40px; display: grid; place-items: center; }
 .p-row { display: grid; grid-template-columns: minmax(0, 220px) minmax(0, 1fr); gap: .3rem 1rem; padding: .6rem 0; border-top: 1px solid var(--line); }
 .p-topic { color: var(--ink); text-decoration: none; font-size: 15px; }
@@ -687,3 +687,54 @@ body.in-lesson.exam-running .toast { bottom: calc(var(--tabbar-h) + 124px); }
 .checklist li.ok .tick { background: var(--done); border-color: var(--done); }
 .checklist li.ok > span:nth-child(2) { color: var(--muted); }
 @media (max-width: 760px) { .week-dash { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+/* ---------- Version 11 additions: AI code review, grades, exam dates, transcript, sessions ---------- */
+.qq-text pre, .eq-text pre { font-size: 14px; margin: .6rem 0 .4rem; line-height: 1.5; }
+.qq-text p, .eq-text p { margin: .3rem 0; }
+.qq-text pre[data-lang]::before, .eq-text pre[data-lang]::before { right: .8rem; }
+.grade { display: inline-grid; place-items: center; min-width: 1.7em; height: 1.7em; padding: 0 .3em; border-radius: 7px; font: 700 13px/1 var(--sans);
+  vertical-align: .15em; margin-left: .35em; letter-spacing: 0; }
+.grade.g-A { background: var(--done); color: #fff; }
+.grade.g-B { background: var(--done-soft); color: var(--done); }
+.grade.g-C { background: #f6edd5; color: #8a6412; }
+.grade.g-D { background: var(--accent-soft); color: var(--accent-hover); }
+.grade.g-F { background: #f7dedb; color: var(--danger); }
+.score-big .grade { font-size: 22px; border-radius: 10px; vertical-align: .55em; }
+.stat .num .grade { font-size: 14px; vertical-align: .3em; }
+.ec-due { font-size: 13px; color: var(--muted); }
+.ec-due.soon { color: var(--accent-hover); font-weight: 500; }
+.ec-due.late { color: var(--danger); }
+.next-exam.late .linkish { color: var(--danger); }
+.ai-card { background: linear-gradient(180deg, #fff, #fbf6ef); }
+.ai-card .ec-head .num { background: var(--sunk); }
+.transcript td { vertical-align: middle; }
+.transcript tr.passed td:first-child b { color: var(--done); }
+.transcript .tx-big { border-top: 2px solid var(--line); }
+.transcript .tx-big td { background: #fcfbf8; }
+.cert { position: relative; margin: 1rem 0; padding: clamp(1.4rem, 5vw, 3rem); text-align: center; background: #fffdf8;
+  border: 2px solid #d9c3a5; border-radius: 6px; box-shadow: inset 0 0 0 6px #fffdf8, inset 0 0 0 7px #e7d6bd; font-family: var(--serif); }
+.cert-eyebrow { font: 600 13px var(--sans); letter-spacing: .14em; text-transform: uppercase; color: var(--accent); }
+.cert-name { font: 600 clamp(30px, 6vw, 48px)/1.15 var(--serif); margin: 1rem 0 .6rem; border-bottom: 1px solid #e7d6bd; display: inline-block; padding: 0 1rem .3rem; }
+.cert p { font-size: 18px; max-width: 52ch; margin: .6rem auto 1.2rem; color: var(--ink-2); }
+.cert-facts { display: flex; flex-wrap: wrap; justify-content: center; gap: .6rem 2rem; }
+.cert-facts > div { display: grid; }
+.cert-facts b { font: 600 22px var(--serif); }
+.cert-facts span { font: 13px var(--sans); color: var(--muted); }
+.cert-tools { display: flex; flex-wrap: wrap; align-items: end; gap: .8rem; }
+.cert-tools label { flex: 1 1 240px; margin: 0; }
+.cert-locked .checklist { margin: .4rem 0 .8rem; }
+.session-from { margin: .2rem 0 .8rem; color: var(--muted); }
+#sessionBox .practice { margin-bottom: 1rem; }
+@media print {
+  .no-print, .exam-nav { display: none !important; }
+  body.print-cert #view-transcript > *:not(#transcriptBox), body.print-cert #transcriptBox > *:not(#certWrap) { display: none !important; }
+  body.print-cert .cert { margin: 2cm 0 0; break-inside: avoid; }
+  body.print-transcript #certWrap, body.print-transcript .cert-locked, body.print-transcript #transcriptBox > h2 { display: none !important; }
+  .transcript .grade { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+}
+@media (max-width: 760px) {
+  /* On a phone the transcript shows what matters most: the course, the best exam and the grade. */
+  .transcript th:nth-child(n+2):nth-child(-n+4), .transcript tbody:first-of-type td:nth-child(n+2):nth-child(-n+4), .transcript .tx-big td:nth-child(2) { display: none; }
+  .cert-facts { gap: .6rem 1.2rem; }
+}
+.transcript .btn, .transcript td:nth-child(5) { white-space: nowrap; }

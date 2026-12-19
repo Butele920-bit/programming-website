@@ -72,3 +72,18 @@ Each version adds at least 10 improvements over the previous one.
 11. **Phone menu** now wraps onto two lines, so every page is visible without sideways scrolling.
 12. **Lesson accuracy fixes**, found by running the code: bisection takes 25 steps (not ~30), a better hallucination example, and machine-dependent timing reworded.
 13. **README** rewritten with the project layout, lesson conventions and the live link.
+
+## Version 6: its own app, offline use and safer data
+1. **Install it like an app**: a web app manifest and icons, so "Add to Home Screen" on iPad/iPhone opens the site full screen from its own icon, with no browser bars at all.
+2. **Works offline**: a service worker (`sw.js`) keeps a copy of the site, the lessons and the fonts. It always fetches the newest version when you're online.
+3. **App icons**: a terracotta `<>` icon for the Home Screen, the browser tab and Android (including a "maskable" version).
+4. **Fits the iPhone/iPad screen**: the header and messages stay clear of the clock, the notch and the rounded corners in the installed app.
+5. **"Install" button** in Setup on browsers that support it (Chrome, Edge, Android), and step-by-step instructions for Safari.
+6. **Backup reminder** on Today when your last backup is a week old (or you've never made one), with one-tap "Back up now" and "Later".
+7. **Merge when importing**: importing a backup now combines it with your current progress (log entries, statuses, notes, review cards, bookmarks) instead of replacing it. Untick "Merge" to replace.
+8. **Moving from the old claude.ai link**: three simple steps in Setup.
+9. **Storage panel** in Setup: how much is saved, how many entries, the date of your last backup.
+10. **Ask the browser to keep your data**: Safari can delete data from sites you haven't opened for a while. The site now asks the browser to keep it, and Setup shows whether it agreed.
+11. **"Offline · still saving" label** appears when the internet drops.
+12. **No GitHub error page**: a mistyped address returns to the site (`404.html`).
+13. Page description and theme colour for link previews and the browser bar.

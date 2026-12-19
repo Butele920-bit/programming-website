@@ -341,3 +341,12 @@ pre[data-lang="py"]::before { content: "python"; }
   .nav { flex-wrap: wrap; overflow: visible; gap: .15rem; }
   .nav a { padding: .4rem .6rem; font-size: 14px; min-height: 36px; }
 }
+
+/* ---------- Version 6 additions ---------- */
+/* Installed app on iPhone/iPad: keep the header clear of the clock and the rounded corners. */
+.top { padding-top: max(.6rem, env(safe-area-inset-top)); padding-left: max(4vw, 16px, env(safe-area-inset-left)); padding-right: max(4vw, 16px, env(safe-area-inset-right)); }
+footer { padding-bottom: max(3rem, env(safe-area-inset-bottom)); }
+.toast { bottom: max(1.5rem, env(safe-area-inset-bottom)); }
+.nudge { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: .8rem; border-color: #efd3b8; background: #fbf0e6; }
+.net { position: fixed; right: 12px; bottom: max(12px, env(safe-area-inset-bottom)); z-index: 40; background: var(--ink); color: var(--bg); font-size: 13px; padding: .35rem .7rem; border-radius: 999px; }
+.net[hidden] { display: none; }

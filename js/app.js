@@ -15,7 +15,7 @@
 // ===================================================================
 
 const STORAGE_KEY = "codeJourney.v1";   // keep this key so old progress still loads
-const DATA_VERSION = 5;                  // bump when the saved format changes, and add a step to migrate()
+const DATA_VERSION = 6;                  // bump when the saved format changes, and add a step to migrate()
 const TOTAL_DAYS = 90;
 
 function defaultState() {
@@ -36,6 +36,8 @@ function defaultState() {
     playLang: "py",
     welcomed: false,   // hide the welcome card once dismissed
     timer: { start: null, elapsed: 0 },   // study stopwatch (ms); start is a timestamp while running
+    lastBackup: null,  // date of the last Export (for the backup reminder)
+    nudgeSnooze: null, // date the backup reminder was dismissed
     version: DATA_VERSION,
   };
 }
@@ -262,6 +264,16 @@ function renderHome() {
       Read <a href="#guide">how to use this site</a> for the daily routine.</p>
     <div class="btn-row" style="margin:0"><button class="btn" data-action="welcomeDone">Start learning</button></div>
   </div>`;
+
+  // Remind to back up once there's something worth keeping and the last backup is a week old.
+  const hasData = state.log.length > 0 || Object.keys(state.topics).length > 0;
+  const since = state.lastBackup ? daysBetween(state.lastBackup, todayISO()) : daysBetween(state.startDate, todayISO());
+  const showNudge = hasData && since >= 7 && state.nudgeSnooze !== todayISO();
+  $("#backupNudge").innerHTML = showNudge ? `<div class="card nudge">
+    <div><b>Back up your progress</b><div class="small muted">${state.lastBackup ? `Your last backup was ${since} days ago.` : "You haven't made a backup yet."}
+      Your progress lives only in this browser.</div></div>
+    <div class="btn-row" style="margin:0"><button class="btn small" data-action="backupNow">Back up now</button>
+      <button class="btn small ghost" data-action="snoozeNudge">Later</button></div></div>` : "";
 
   $("#hero").innerHTML = next ? `
     <div>
@@ -669,6 +681,20 @@ setInterval(() => { if (state.timer.start && currentView === "home") $("#clock")
 function renderSetup() {
   $("#startDate").value = state.startDate;
   $("#dailyGoal").value = state.dailyGoal;
+  const kb = (JSON.stringify(state).length / 1024).toFixed(1);
+  const info = $("#storageInfo");
+  const draw = (persisted) => {
+    info.innerHTML = `<p style="margin-top:0">Saved data: <b>${kb} KB</b> · ${state.log.length} log ${state.log.length === 1 ? "entry" : "entries"} ·
+      last backup: <b>${state.lastBackup ? esc(state.lastBackup) : "never"}</b></p>
+      <p class="small" style="margin-bottom:0">${persisted
+        ? "✓ This browser has promised to keep your data, even when space runs low."
+        : `Some browsers (especially Safari) may delete site data you haven't used for a while.
+           <button class="btn small ghost" data-action="persist">Ask the browser to keep my data</button>`}</p>`;
+  };
+  draw(false);
+  navigator.storage?.persisted?.().then(draw, () => {});
+  const standalone = matchMedia("(display-mode: standalone)").matches || navigator.standalone;
+  $("#installState").textContent = standalone ? "✓ You're using the installed app." : "";
 }
 
 // ===================================================================
@@ -772,6 +798,13 @@ document.addEventListener("click", async (ev) => {
     const t = state.timer;
     if (t.start) { t.elapsed += Date.now() - t.start; t.start = null; } else { t.start = Date.now(); }
     save(); renderTimer();
+  }
+  if (action === "backupNow") { location.hash = "setup"; setTimeout(() => $("#exportBtn").click(), 50); }
+  if (action === "snoozeNudge") { state.nudgeSnooze = todayISO(); save(); renderAll(); }
+  if (action === "persist") {
+    const ok = await navigator.storage?.persist?.();
+    notify(ok ? "This browser will now keep your data." : "The browser said no. Install the app (Add to Home Screen) and keep making backups.");
+    renderSetup();
   }
   if (action === "timerReset") { state.timer = { start: null, elapsed: 0 }; save(); renderTimer(); }
   if (action === "timerLog") {
@@ -953,8 +986,11 @@ $("#saveSettings").addEventListener("click", () => {
 });
 
 $("#exportBtn").addEventListener("click", async () => {
+  state.lastBackup = todayISO();
+  save();
   const json = JSON.stringify(state, null, 2);
   $("#backupText").value = json;
+  renderAll();
   try { await navigator.clipboard.writeText(json); notify("Backup copied to clipboard and shown below."); }
   catch { notify("Backup shown in the box below. Copy it somewhere safe."); }
   try {                                      // downloads may be blocked in embedded viewers
@@ -965,13 +1001,43 @@ $("#exportBtn").addEventListener("click", async () => {
   } catch {}
 });
 
+// Combine a backup with what's already here, so importing never loses anything.
+function mergeState(cur, inc) {
+  const out = { ...cur };
+  const ids = new Set(cur.log.map((e) => e.id));
+  out.log = [...cur.log, ...inc.log.filter((e) => !ids.has(e.id))];
+  out.topics = { ...inc.topics };
+  for (const [id, mine] of Object.entries(cur.topics)) {
+    const theirs = inc.topics[id] || {};
+    out.topics[id] = {
+      ...theirs, ...mine,
+      status: mine.status && mine.status !== "todo" ? mine.status : theirs.status || mine.status,
+      read: mine.read || theirs.read,
+      exercise: mine.exercise || theirs.exercise,
+      notes: [theirs.notes, mine.notes].filter((x) => x?.trim()).filter((x, i, a) => a.indexOf(x) === i).join("\n\n"),
+    };
+  }
+  out.review = { ...inc.review };
+  for (const [k, v] of Object.entries(cur.review)) if (!out.review[k] || v.box >= out.review[k].box) out.review[k] = v;
+  out.bookmarks = [...new Set([...cur.bookmarks, ...inc.bookmarks])];
+  out.projects = { ...inc.projects };
+  for (const [k, v] of Object.entries(cur.projects)) out.projects[k] = v || out.projects[k];
+  out.tests = { ...inc.tests, ...cur.tests };
+  out.reviewsDone = Math.max(cur.reviewsDone || 0, inc.reviewsDone || 0);
+  out.startDate = [cur.startDate, inc.startDate].sort()[0];
+  out.welcomed = true;
+  return out;
+}
+
 function importJSON(text) {
   try {
     const data = JSON.parse(text);
     if (!Array.isArray(data.log) || typeof data.topics !== "object") throw new Error("not a valid backup");
-    state = migrate(data);
+    const incoming = migrate(data);
+    const merge = $("#importMerge")?.checked;
+    state = merge ? mergeState(state, incoming) : incoming;
     save(); renderAll();
-    notify("Progress imported.");
+    notify(merge ? `Backup merged: ${incoming.log.length} log entries checked, nothing deleted.` : "Progress imported.");
   } catch (err) {
     notify("Import failed: " + err.message);
   }
@@ -1234,6 +1300,10 @@ At the end of each week, do the **week project** and tick it off.
 
 Keyboard: \`/\` searches, and **←** and **→** move between lessons.
 
+## Use it like an app
+
+On an iPad or iPhone, open the site in Safari, tap **Share**, then **Add to Home Screen**. It then opens full screen from its own icon, with no browser bars, and works without internet. See **Setup** for other devices.
+
 ## Your data
 
 Progress is saved **in this browser only**. Use **Setup → Export progress** regularly and keep the backup somewhere safe (commit it to GitHub!). Use **Import** to restore it on another device.
@@ -1265,5 +1335,34 @@ function renderGuide() {
 // ===================================================================
 // 9. Start
 // ===================================================================
+// Offline support: register the service worker (sw.js). Skipped where it isn't allowed.
+if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {
+  navigator.serviceWorker.register("sw.js").catch(() => {});
+}
+// "Install" button for browsers that support it (Chrome, Edge, Android).
+let installPrompt = null;
+window.addEventListener("beforeinstallprompt", (ev) => {
+  ev.preventDefault();
+  installPrompt = ev;
+  $("#installBtn").hidden = false;
+});
+$("#installBtn").addEventListener("click", async () => {
+  if (!installPrompt) return;
+  installPrompt.prompt();
+  await installPrompt.userChoice;
+  installPrompt = null;
+  $("#installBtn").hidden = true;
+});
+// A small "Offline" label while there's no internet (everything still saves).
+const netPill = document.createElement("span");
+netPill.className = "net";
+netPill.textContent = "Offline · still saving";
+netPill.hidden = navigator.onLine;
+$(".top").append(netPill);
+addEventListener("online", () => (netPill.hidden = true));
+addEventListener("offline", () => (netPill.hidden = false));
+// Once you have real progress, ask the browser not to delete it (works quietly where allowed).
+if (state.log.length) navigator.storage?.persist?.().catch(() => {});
+
 route();
 renderAll();
